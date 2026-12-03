@@ -500,17 +500,50 @@ class Landing extends CI_Controller
             $faqs = $this->Faq_Model->get_active();
         }
 
+        $type = isset($booking->type) && $booking->type === 'public' ? 'public' : 'private';
+        $max_responses = $type === 'public'
+            ? max(1, (int) ($booking->max_responses ?? 1))
+            : 1;
+        $responses = [];
+        if ($this->db->table_exists('act_xmas_booking_response')) {
+            $responses = $this->db->query(
+                'SELECT name, phone, seats, created_date
+                 FROM act_xmas_booking_response
+                 WHERE bookingid = ?
+                 ORDER BY responseid ASC',
+                [(int) $bookingid]
+            )->result();
+        }
+        /* Legacy private: confirmed_count tanpa baris response → 1 entri sintetis */
+        if ($type === 'private' && !$responses && $booking->confirmed_count !== null) {
+            $responses = [(object) [
+                'name' => null,
+                'phone' => $booking->phone,
+                'seats' => (int) $booking->confirmed_count,
+                'created_date' => $booking->confirmed_date
+            ]];
+        }
+        $filled = count($responses);
+        $is_full = $filled >= $max_responses || (int) $booking->status !== 0;
+
         $this->load->view('landing/invitation', [
             'booking' => $booking,
-            'faqs' => $faqs
+            'faqs' => $faqs,
+            'inv_type' => $type,
+            'inv_max_responses' => $max_responses,
+            'inv_responses' => $responses,
+            'inv_filled' => $filled,
+            'inv_is_full' => $is_full
         ]);
     }
-    /* Submit konfirmasi kehadiran undangan (publik) */
+    /* Submit konfirmasi kehadiran undangan (publik)
+       Private: 1x isi (HP + jumlah). Public: nama + HP + jumlah, s/d Max Responses. */
     public function invitation_confirm()
     {
         $bookingid = (int) $this->input->post('bookingid', true);
         $count = (int) $this->input->post('count', true);
         $phone = trim((string) $this->input->post('phone', true));
+        $name = trim((string) $this->input->post('name', true));
 
         if ($bookingid <= 0) {
             $this->respond(['success' => false, 'message' => 'Undangan tidak valid.']);
@@ -537,6 +570,11 @@ class Landing extends CI_Controller
             return;
         }
 
+        $type = isset($booking->type) && $booking->type === 'public' ? 'public' : 'private';
+        $max_responses = $type === 'public'
+            ? max(1, (int) ($booking->max_responses ?? 1))
+            : 1;
+
         $seats = (int) $booking->seats;
         if ($count < 1 || $count > $seats) {
             $this->respond([
@@ -546,28 +584,98 @@ class Landing extends CI_Controller
             return;
         }
 
-        $update = [
-            'confirmed_count' => $count,
-            'confirmed_date' => date('Y-m-d H:i:s')
-        ];
-        /* Phone hanya ditimpa bila diisi (mengosongkan field tidak menghapus nomor lama) */
-        if ($phone !== '') {
-            $update['phone'] = $phone;
+        if ($type === 'public') {
+            if ($name === '' || mb_strlen($name) > 100) {
+                $this->respond(['success' => false, 'message' => 'Nama wajib diisi (maks 100 karakter).']);
+                return;
+            }
+        } else {
+            $name = null;
         }
 
-        $this->db->where('bookingid', $bookingid)->update('act_xmas_booking', $update);
+        if (!$this->db->table_exists('act_xmas_booking_response')) {
+            $this->respond(['success' => false, 'message' => 'Fitur response belum tersedia.']);
+            return;
+        }
 
-        if ($this->db->trans_status() === FALSE) {
+        $this->db->trans_begin();
+
+        $filled = (int) $this->db->query(
+            'SELECT COUNT(*) AS c FROM act_xmas_booking_response WHERE bookingid = ?',
+            [$bookingid]
+        )->row()->c;
+
+        /* Legacy private: confirmed_count sudah ada tapi belum ada baris response */
+        if ($type === 'private' && $filled === 0 && $booking->confirmed_count !== null) {
+            $this->db->insert('act_xmas_booking_response', [
+                'bookingid' => $bookingid,
+                'name' => null,
+                'phone' => $booking->phone ?: $phone,
+                'seats' => (int) $booking->confirmed_count,
+                'created_date' => $booking->confirmed_date ?: date('Y-m-d H:i:s')
+            ]);
+            $filled = 1;
+        }
+
+        if ($filled >= $max_responses) {
+            $this->db->trans_rollback();
+            $this->respond([
+                'success' => false,
+                'message' => $type === 'public'
+                    ? 'Undangan ini sudah penuh (' . $filled . '/' . $max_responses . ' responden).'
+                    : 'Undangan ini sudah terisi.'
+            ]);
+            return;
+        }
+
+        $insert = $this->db->insert('act_xmas_booking_response', [
+            'bookingid' => $bookingid,
+            'name' => $name,
+            'phone' => $phone,
+            'seats' => $count,
+            'created_date' => date('Y-m-d H:i:s')
+        ]);
+
+        if (!$insert || $this->db->trans_status() === FALSE) {
+            $this->db->trans_rollback();
             $this->respond(['success' => false, 'message' => 'Gagal menyimpan konfirmasi. Coba lagi.']);
             return;
         }
 
+        /* Sinkronkan confirmed_count di booking.
+           Phone booking HANYA diupdate untuk Private — Public tidak mengubah data booking. */
+        $sum = (int) $this->db->query(
+            'SELECT COALESCE(SUM(seats), 0) AS s FROM act_xmas_booking_response WHERE bookingid = ?',
+            [$bookingid]
+        )->row()->s;
+
+        $update = [
+            'confirmed_count' => $sum,
+            'confirmed_date' => date('Y-m-d H:i:s')
+        ];
+        if ($type !== 'public') {
+            $update['phone'] = $phone;
+        }
+        $this->db->where('bookingid', $bookingid)->update('act_xmas_booking', $update);
+
+        if ($this->db->trans_status() === FALSE) {
+            $this->db->trans_rollback();
+            $this->respond(['success' => false, 'message' => 'Gagal menyimpan konfirmasi. Coba lagi.']);
+            return;
+        }
+
+        $this->db->trans_commit();
+
+        $filled++;
         $this->respond([
             'success' => true,
             'message' => 'Terima kasih, konfirmasi kehadiran Anda sudah kami catat.',
             'data' => [
                 'confirmed_count' => $count,
-                'seats' => $seats
+                'seats' => $seats,
+                'filled' => $filled,
+                'max_responses' => $max_responses,
+                'is_full' => $filled >= $max_responses
             ]
         ]);
     }

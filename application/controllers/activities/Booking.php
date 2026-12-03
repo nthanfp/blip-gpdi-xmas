@@ -54,11 +54,22 @@ class Booking extends CI_Controller
             return;
         }
         $page = $this->input->post('page', true) ?: $this->input->get('page', true) ?: 1;
-        $per_page = $this->input->post('per_page', true) ?: $this->input->get('per_page', true) ?: 10;
+        $per_page = $this->input->post('per_page', true) ?: $this->input->get('per_page', true) ?: 50;
         $search = $this->input->post('search', true) ?: $this->input->get('search', true) ?: '';
         $floor = $this->input->post('floor', true) ?: $this->input->get('floor', true) ?: '';
+        /* Default Active (0); '' = all */
+        $status = $this->input->post('status', true);
+        if ($status === null || $status === false || $status === '') {
+            $status = $this->input->get('status', true);
+        }
+        if ($status === null || $status === false || $status === '') {
+            $status = '0';
+        }
+        if (!in_array((string) $status, ['0', '1'], true)) {
+            $status = '0';
+        }
 
-        $result = $this->Booking_Model->data_list($page, $per_page, $search, $floor);
+        $result = $this->Booking_Model->data_list($page, $per_page, $search, $floor, (string) $status);
         $this->respond([
             'success' => $result['success'],
             'message' => $result['message'],
@@ -100,6 +111,8 @@ class Booking extends CI_Controller
             'phone' => $this->input->post('phone', true),
             'floor' => $this->input->post('floor', true),
             'seats' => $this->input->post('seats', true),
+            'type' => $this->input->post('type', true),
+            'max_responses' => $this->input->post('max_responses', true),
             'keterangan' => $this->input->post('keterangan', true),
             'status' => $this->input->post('status', true)
         ];
@@ -154,6 +167,8 @@ class Booking extends CI_Controller
             'phone' => $this->input->post('phone', true),
             'floor' => $this->input->post('floor', true),
             'seats' => $this->input->post('seats', true),
+            'type' => $this->input->post('type', true),
+            'max_responses' => $this->input->post('max_responses', true),
             'keterangan' => $this->input->post('keterangan', true),
             'status' => $this->input->post('status', true)
         ];
@@ -200,6 +215,80 @@ class Booking extends CI_Controller
         }
 
         $result = $this->Booking_Model->data_bulk_status($ids, (int) $status);
+        $this->respond($result);
+    }
+
+    /* Daftar response undangan (konfirmasi kehadiran) untuk 1 booking */
+    public function data_responses()
+    {
+        if (!$this->guard_menu_access('view')) {
+            return;
+        }
+
+        $id = (int) $this->input->post('id', true);
+        if ($id <= 0) {
+            $this->respond(['success' => false, 'message' => 'Booking ID is required.']);
+            return;
+        }
+
+        $result = $this->Booking_Model->data_edit($id);
+        if (!$result['success']) {
+            $this->respond($result);
+            return;
+        }
+
+        $booking = $result['data'];
+        $type = isset($booking->type) && $booking->type === 'public' ? 'public' : 'private';
+        $max_responses = $type === 'public' ? max(1, (int) ($booking->max_responses ?? 1)) : 1;
+        $responses = $this->Booking_Model->responses($id);
+
+        /* Legacy private: confirmed_count tanpa baris response */
+        if ($type === 'private' && !$responses && $booking->confirmed_count !== null) {
+            $responses = [(object) [
+                'responseid' => 0,
+                'name' => null,
+                'phone' => $booking->phone,
+                'seats' => (int) $booking->confirmed_count,
+                'created_date' => $booking->confirmed_date
+            ]];
+        }
+
+        $this->respond([
+            'success' => true,
+            'message' => 'Responses retrieved successfully',
+            'data' => [
+                'bookingid' => (int) $booking->bookingid,
+                'name' => $booking->name,
+                'floor' => (int) $booking->floor,
+                'seats' => (int) $booking->seats,
+                'type' => $type,
+                'max_responses' => $max_responses,
+                'status' => (int) $booking->status,
+                'responses' => $responses
+            ]
+        ]);
+    }
+
+    /* Hapus 1 baris attendance */
+    public function data_delete_response()
+    {
+        if (!$this->guard_menu_access('update')) {
+            return;
+        }
+        $responseid = (int) $this->input->post('responseid', true);
+        $bookingid = (int) $this->input->post('bookingid', true);
+        $result = $this->Booking_Model->delete_response($responseid, $bookingid);
+        $this->respond($result);
+    }
+
+    /* Kosongkan semua attendance 1 booking */
+    public function data_clear_responses()
+    {
+        if (!$this->guard_menu_access('update')) {
+            return;
+        }
+        $bookingid = (int) $this->input->post('bookingid', true);
+        $result = $this->Booking_Model->clear_responses($bookingid);
         $this->respond($result);
     }
 }

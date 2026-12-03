@@ -141,7 +141,7 @@
                             <label class="mb-0">Show</label>
                             <select class="form-control form-control-sm" id="perPage">
                                 <option value="10">10</option>
-                                <option value="25">25</option>
+                                <option value="25" selected>25</option>
                                 <option value="50">50</option>
                             </select>
                         </div>
@@ -403,7 +403,7 @@
 
             const state = {
                 page: 1,
-                perPage: 10,
+                perPage: 25,
                 search: '',
                 floor: '',
                 status: '',
@@ -861,9 +861,9 @@
                 $('#search').val('')
                 $('#filterFloor').val('')
                 $('#filterStatus').val('')
-                $('#perPage').val('10')
+                $('#perPage').val('25')
                 state.page = 1
-                state.perPage = 10
+                state.perPage = 25
                 state.search = ''
                 state.floor = ''
                 state.status = ''

@@ -121,9 +121,13 @@
     <?php $this->load->view('partial/landing/foot.php') ?>
 
     <script>
-        /* Judul tab personal */
+        /* Judul tab personal — Public tanpa nama booking */
         <?php if (!empty($booking)) : ?>
-        document.title = 'Undangan — <?php echo addslashes($booking->name); ?>';
+        document.title = <?php echo json_encode(
+            (isset($inv_type) && $inv_type === 'public')
+                ? 'Undangan — GPdI Kopo Permai'
+                : 'Undangan — ' . $booking->name
+        ); ?>;
         <?php endif; ?>
         /* CTA hero/footer mengarah ke #sec-register — di halaman undangan
            form pendaftaran diganti section konfirmasi (#sec-invitation) */

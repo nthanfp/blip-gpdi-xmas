@@ -54,7 +54,7 @@ class Registration extends CI_Controller
         }
 
         $page = $this->input->post('page', true) ?: $this->input->get('page', true) ?: 1;
-        $per_page = $this->input->post('per_page', true) ?: $this->input->get('per_page', true) ?: 10;
+        $per_page = $this->input->post('per_page', true) ?: $this->input->get('per_page', true) ?: 25;
         $search = $this->input->post('search', true) ?: $this->input->get('search', true) ?: '';
         $floor = $this->input->post('floor', true) ?: $this->input->get('floor', true) ?: '';
         $status = $this->input->post('status', true) ?: $this->input->get('status', true) ?: '';
@@ -86,7 +86,7 @@ class Registration extends CI_Controller
         }
 
         $page = $this->input->post('page', true) ?: $this->input->get('page', true) ?: 1;
-        $per_page = $this->input->post('per_page', true) ?: $this->input->get('per_page', true) ?: 10;
+        $per_page = $this->input->post('per_page', true) ?: $this->input->get('per_page', true) ?: 25;
         $search = $this->input->post('search', true) ?: $this->input->get('search', true) ?: '';
         $floor = $this->input->post('floor', true) ?: $this->input->get('floor', true) ?: '';
         $status = $this->input->post('status', true) ?: $this->input->get('status', true) ?: '';
@@ -104,7 +104,7 @@ class Registration extends CI_Controller
         }
 
         $page = $this->input->post('page', true) ?: $this->input->get('page', true) ?: 1;
-        $per_page = $this->input->post('per_page', true) ?: $this->input->get('per_page', true) ?: 10;
+        $per_page = $this->input->post('per_page', true) ?: $this->input->get('per_page', true) ?: 25;
         $search = $this->input->post('search', true) ?: $this->input->get('search', true) ?: '';
         $floor = $this->input->post('floor', true) ?: $this->input->get('floor', true) ?: '';
         $status = $this->input->post('status', true) ?: $this->input->get('status', true) ?: '';

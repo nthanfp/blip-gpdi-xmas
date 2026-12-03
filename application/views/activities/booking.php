@@ -93,15 +93,23 @@
                                 <option value="2">Floor 2</option>
                             </select>
                         </div>
+                        <div class="col-6 col-md-3 mb-1">
+                            <label class="mb-0">Status</label>
+                            <select class="form-control form-control-sm" id="filterStatus">
+                                <option value="0" selected>Active</option>
+                                <option value="1">Cancelled</option>
+                                <option value="">All</option>
+                            </select>
+                        </div>
                         <div class="col-6 col-md-2 mb-1">
                             <label class="mb-0">Show</label>
                             <select class="form-control form-control-sm" id="perPage">
                                 <option value="10">10</option>
                                 <option value="25">25</option>
-                                <option value="50">50</option>
+                                <option value="50" selected>50</option>
                             </select>
                         </div>
-                        <div class="col-md-3 mb-2">
+                        <div class="col-md-12 mb-2">
                             <label class="mb-0">&nbsp;</label>
                             <div class="d-flex justify-content-end">
                                 <button type="button" class="btn px-3 mr-1 btn-sm btn-secondary" id="btnReset">
@@ -123,8 +131,9 @@
                                     <input type="checkbox" id="checkAll" title="Select all on page">
                                 </th>
                                 <th class="d-none">ID</th>
+                                <th class="text-nowrap" style="width: 70px;">Type</th>
                                 <th class="text-nowrap" style="width: 90px;">Floor</th>
-                                <th class="text-nowrap" style="width: 60px;">Seats</th>
+                                <th class="text-nowrap" style="width: 70px;">Seats</th>
                                 <th class="text-nowrap">Name</th>
                                 <th class="text-nowrap" style="width: 120px;">Phone</th>
                                 <th>Notes</th>
@@ -135,7 +144,7 @@
                         </thead>
                         <tbody id="tableBodyBooking">
                             <tr>
-                                <td colspan="10" class="text-center text-muted py-4">Loading...</td>
+                                <td colspan="11" class="text-center text-muted py-4">Loading...</td>
                             </tr>
                         </tbody>
                     </table>
@@ -199,8 +208,28 @@
                                 </div>
                                 <div class="col-6">
                                     <div class="form-group">
-                                        <label>Number of Seats <span class="text-danger">*</span></label>
+                                        <label>Seats / Form <span class="text-danger">*</span></label>
                                         <input type="number" name="seats" id="seats" class="form-control" min="1" step="1" value="1">
+                                        <small class="text-muted font-italic">Seats held per invitation form response</small>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="row">
+                                <div class="col-6">
+                                    <div class="form-group">
+                                        <label>Type <span class="text-danger">*</span></label>
+                                        <select name="type" id="type" class="form-control">
+                                            <option value="private">Private — single response</option>
+                                            <option value="public">Public — multiple responses</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="col-6 d-none" id="maxRespWrap">
+                                    <div class="form-group">
+                                        <label>Max Responses <span class="text-danger">*</span></label>
+                                        <input type="number" name="max_responses" id="max_responses" class="form-control" min="1" step="1" value="1">
+                                        <small class="text-muted font-italic">Maximum number of form responses</small>
                                     </div>
                                 </div>
                             </div>
@@ -231,6 +260,70 @@
             </div>
         </div>
 
+        <!-- Attendance / confirmation list -->
+        <div class="modal fade" id="modalResponses" tabindex="-1" role="dialog" aria-hidden="true">
+            <div class="modal-dialog modal-lg">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="respModalTitle">Attendance List</h5>
+                        <button type="button" class="close" data-dismiss="modal">
+                            <span>&times;</span>
+                        </button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="mb-3 px-2 py-1 bg-light" id="respMeta" style="border:0;">
+                            <div class="d-flex justify-content-between align-items-center py-1" style="border-bottom:1px solid #dee2e6;">
+                                <span class="text-muted small font-weight-semibold">Type</span>
+                                <span id="respType"></span>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center py-1" style="border-bottom:1px solid #dee2e6;">
+                                <span class="text-muted small font-weight-semibold">Floor</span>
+                                <span id="respFloor"></span>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center py-1" style="border-bottom:1px solid #dee2e6;">
+                                <span class="text-muted small font-weight-semibold">Responses</span>
+                                <span class="font-weight-bold" id="respFilled">0 / 0</span>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center py-1" style="border-bottom:1px solid #dee2e6;">
+                                <span class="text-muted small font-weight-semibold">Seats / Form</span>
+                                <span id="respSeats">-</span>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center py-1" id="respHeldRow">
+                                <span class="text-muted small font-weight-semibold">Total Held</span>
+                                <span id="respHeld">-</span>
+                            </div>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-striped mb-0" style="border-top:0;border-bottom:0;">
+                                <thead>
+                                    <tr style="border-top:0;">
+                                        <th style="width: 40px;border-top:0;">No.</th>
+                                        <th style="border-top:0;">Name</th>
+                                        <th style="width: 130px;border-top:0;">Phone</th>
+                                        <th style="width: 90px;border-top:0;" class="text-right">Attendees</th>
+                                        <th style="width: 130px;border-top:0;">Confirmed At</th>
+                                        <th style="width: 50px;border-top:0;" class="text-right">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="respTableBody">
+                                    <tr>
+                                        <td colspan="6" class="text-center text-muted py-3">Loading...</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <p class="text-muted font-italic small mt-2 mb-0" id="respEmptyNote"></p>
+                    </div>
+                    <div class="modal-footer d-flex justify-content-between">
+                        <button type="button" class="btn btn-outline-danger btn-sm" id="btnClearResp" disabled>
+                            <i class="fas fa-trash-alt"></i> Clear All
+                        </button>
+                        <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <?php $this->load->view('partial/activities/footer.php') ?>
     </div>
 
@@ -246,14 +339,18 @@
                 edit: '<?= site_url("activities/booking/data_edit") ?>',
                 update: '<?= site_url("activities/booking/data_update") ?>',
                 delete: '<?= site_url("activities/booking/data_delete") ?>',
-                bulkStatus: '<?= site_url("activities/booking/data_bulk_status") ?>'
+                bulkStatus: '<?= site_url("activities/booking/data_bulk_status") ?>',
+                responses: '<?= site_url("activities/booking/data_responses") ?>',
+                deleteResponse: '<?= site_url("activities/booking/data_delete_response") ?>',
+                clearResponses: '<?= site_url("activities/booking/data_clear_responses") ?>'
             }
 
             const state = {
                 page: 1,
-                perPage: 10,
+                perPage: 50,
                 search: '',
-                floor: ''
+                floor: '',
+                status: '0'
             }
 
             let selectedIds = new Map() /* id -> { name, url } */
@@ -270,11 +367,21 @@
                 phone: $('#phone'),
                 floor: $('#floor'),
                 seats: $('#seats'),
+                type: $('#type'),
+                max_responses: $('#max_responses'),
                 keterangan: $('#keterangan'),
                 status: $('#status')
             }
 
             const escapeHtml = (value) => $('<div>').text(value == null ? '' : String(value)).html()
+
+            const toggleMaxResp = () => {
+                const isPublic = fields.type.val() === 'public'
+                $('#maxRespWrap').toggleClass('d-none', !isPublic)
+                if (isPublic && (!fields.max_responses.val() || parseInt(fields.max_responses.val(), 10) < 1)) {
+                    fields.max_responses.val('1')
+                }
+            }
 
             /* Slug undangan — HARUS sama dengan Landing::_invitation_slug (lowercase, non-alnum → '-') */
             const slugify = (value) => String(value == null ? '' : value)
@@ -302,9 +409,14 @@
                 fields.name.val('')
                 fields.phone.val('')
                 fields.seats.val('1')
+                fields.type.val('private')
+                fields.max_responses.val('1')
                 fields.status.val('0')
+                toggleMaxResp()
                 $('#modalTitle').text('New Booking & Invitation')
             }
+
+            fields.type.on('change', toggleMaxResp)
 
             const loadStats = () => {
                 $.ajax({
@@ -331,7 +443,7 @@
 
             const renderRows = (rows) => {
                 if (!rows || !rows.length) {
-                    tableBody.html('<tr><td colspan="10" class="text-center text-muted py-4">No data found</td></tr>')
+                    tableBody.html('<tr><td colspan="11" class="text-center text-muted py-4">No data found</td></tr>')
                     $('#checkAll').prop('checked', false)
                     updateBulkBar()
                     return
@@ -341,18 +453,37 @@
                     const id = String(row.bookingid)
                     const invUrl = endpoints.invitation + encodeURIComponent(row.bookingid) + (slugify(row.name) ? '/' + encodeURIComponent(slugify(row.name)) : '')
                     const checked = selectedIds.has(id) ? 'checked' : ''
+                    const type = row.type === 'public' ? 'public' : 'private'
+                    const typeBadge = type === 'public'
+                        ? '<span class="badge badge-info">Public</span>'
+                        : '<span class="badge badge-secondary">Private</span>'
+                    const respCount = Number(row.response_count || 0)
+                    const maxR = row.max_responses != null && row.max_responses !== '' ? Number(row.max_responses) : null
+                    const filledBadge = type === 'public' && maxR
+                        ? ` <span class="badge badge-light border" title="Responses filled">${respCount}/${maxR}</span>`
+                        : (type === 'private' && respCount > 0
+                            ? ' <span class="badge badge-success" title="Confirmed">&#10003;</span>'
+                            : '')
+                    const heldTotal = type === 'public' && maxR ? row.seats * maxR : null
+                    const seatsLabel = heldTotal !== null
+                        ? `<span class="text-nowrap" title="${escapeHtml(row.seats)} seats × ${maxR} responses">${heldTotal}</span>`
+                        : escapeHtml(row.seats)
                     return `
                     <tr>
                         <td><input type="checkbox" class="row-check" data-id="${escapeHtml(id)}" data-name="${escapeHtml(row.name)}" data-url="${escapeHtml(invUrl)}" ${checked}></td>
                         <td class="d-none">${escapeHtml(row.bookingid)}</td>
+                        <td class="text-nowrap">${typeBadge}</td>
                         <td class="text-nowrap">${escapeHtml(floorName(row.floor))}</td>
-                        <td class="text-nowrap">${escapeHtml(row.seats)}</td>
-                        <td class="text-nowrap">${escapeHtml(row.name)}${(row.confirmed_count !== null && row.confirmed_count !== undefined && row.confirmed_count !== '') ? ` <span class="badge badge-success" title="Confirmed attendance">&#10003; ${escapeHtml(row.confirmed_count)}</span>` : ''}</td>
+                        <td class="text-nowrap">${seatsLabel}</td>
+                        <td class="text-nowrap">${escapeHtml(row.name)}${filledBadge}${(row.confirmed_count !== null && row.confirmed_count !== undefined && row.confirmed_count !== '' && type === 'private') ? ` <span class="badge badge-success" title="Confirmed attendance">&#10003; ${escapeHtml(row.confirmed_count)}</span>` : ''}</td>
                         <td class="text-nowrap">${row.phone ? escapeHtml(row.phone) : '<span class="text-muted">&mdash;</span>'}</td>
                         <td style="max-width: 260px; word-break: break-word;">${escapeHtml(row.keterangan)}</td>
                         <td class="text-nowrap">${statusBadge(row.status)}</td>
                         <td class="text-nowrap">${escapeHtml(formatDate(row.modified_date || row.created_date))}</td>
                         <td class="text-right text-nowrap">
+                            <button type="button" class="btn btn-xs btn-outline-info btn-responses" data-id="${escapeHtml(id)}" data-name="${escapeHtml(row.name)}" title="Attendance / confirmations">
+                                <i class="fas fa-clipboard-list"></i>
+                            </button>
                             <a href="${endpoints.invitation}${escapeHtml(row.bookingid)}${slugify(row.name) ? '/' + slugify(row.name) : ''}" target="_blank" rel="noopener noreferrer"
                                class="btn btn-xs btn-outline-secondary" title="View invitation page">
                                 <i class="fas fa-external-link-alt"></i>
@@ -502,7 +633,8 @@
                         page: state.page,
                         per_page: state.perPage,
                         search: state.search,
-                        floor: state.floor
+                        floor: state.floor,
+                        status: state.status
                     },
                     beforeSend: function() {
                         $('input, select, textarea, button').prop('disabled', true);
@@ -571,8 +703,11 @@
                         fields.phone.val(item.phone || '')
                         fields.floor.val(String(item.floor || ''))
                         fields.seats.val(item.seats || 1)
+                        fields.type.val(item.type === 'public' ? 'public' : 'private')
+                        fields.max_responses.val(item.max_responses != null && item.max_responses !== '' ? item.max_responses : '1')
                         fields.keterangan.val(item.keterangan || '')
                         fields.status.val(String(item.status || 0))
+                        toggleMaxResp()
                         $('#modalTitle').text('Edit Booking & Invitation')
                         modal.modal('show')
                     },
@@ -599,8 +734,8 @@
                         toast: true,
                         position: 'top-end',
                         icon: 'success',
-                        title: items.length + ' undangan disalin',
-                        text: 'Tempel (paste) di chat WhatsApp.',
+                        title: items.length + ' invitation link(s) copied',
+                        text: 'Paste (Ctrl+V) into WhatsApp chat.',
                         showConfirmButton: false,
                         timer: 3000,
                         timerProgressBar: true
@@ -663,6 +798,7 @@
                 state.page = 1
                 state.search = $('#search').val().trim()
                 state.floor = $('#filterFloor').val()
+                state.status = $('#filterStatus').val()
                 state.perPage = parseInt($('#perPage').val(), 10) || 10
                 loadData()
             })
@@ -670,11 +806,13 @@
             $('#btnReset').on('click', function() {
                 $('#search').val('')
                 $('#filterFloor').val('')
-                $('#perPage').val('10')
+                $('#filterStatus').val('0')
+                $('#perPage').val('50')
                 state.page = 1
-                state.perPage = 10
+                state.perPage = 50
                 state.search = ''
                 state.floor = ''
+                state.status = '0'
                 loadData()
             })
 
@@ -690,6 +828,158 @@
 
             $(document).on('click', '.btn-edit', function() {
                 openEditModal($(this).data('id'))
+            })
+
+            /* Attendance / confirmation list modal */
+            let respBookingId = null
+
+            $(document).on('click', '.btn-responses', function() {
+                const id = $(this).data('id')
+                const name = String($(this).data('name') || '')
+                respBookingId = id
+                $('#respModalTitle').text('Attendance List — ' + name)
+                $('#respType').html('')
+                $('#respFloor').html('')
+                $('#respFilled').text('0 / 0')
+                $('#respSeats').text('-')
+                $('#respHeld').text('-')
+                $('#respHeldRow').removeClass('d-none')
+                $('#btnClearResp').prop('disabled', true)
+                $('#respEmptyNote').text('')
+                $('#respTableBody').html('<tr><td colspan="6" class="text-center text-muted py-3">Loading...</td></tr>')
+                $('#modalResponses').modal('show')
+                loadResponses(id, name)
+            })
+
+            const loadResponses = (id, name) => {
+                $.ajax({
+                    url: endpoints.responses,
+                    type: 'POST',
+                    dataType: 'json',
+                    data: { id: id },
+                    success: function(res) {
+                        if (!res.success) {
+                            $('#respTableBody').html('<tr><td colspan="6" class="text-center text-danger py-3">' + escapeHtml(res.message || 'Failed to load responses') + '</td></tr>')
+                            return
+                        }
+                        const b = res.data || {}
+                        const type = b.type === 'public' ? 'public' : 'private'
+                        const maxR = type === 'public' ? Math.max(1, Number(b.max_responses || 1)) : 1
+                        const rows = b.responses || []
+                        const filled = rows.length
+                        const bName = String(b.name || name || '')
+                        const seats = Number(b.seats || 0)
+
+                        $('#respType').html(type === 'public'
+                            ? '<span class="badge badge-info">Public</span>'
+                            : '<span class="badge badge-secondary">Private</span>')
+                        $('#respFloor').text(floorName(b.floor))
+                        $('#respFilled').text(filled + ' / ' + maxR)
+                        $('#respSeats').text(seats + ' seat(s)')
+                        if (type === 'public') {
+                            $('#respHeldRow').removeClass('d-none')
+                            $('#respHeld').text((seats * maxR) + ' seat(s)')
+                        } else {
+                            $('#respHeldRow').addClass('d-none')
+                        }
+                        $('#btnClearResp').prop('disabled', filled === 0)
+
+                        if (!filled) {
+                            $('#respTableBody').html('<tr><td colspan="6" class="text-center text-muted py-3">No confirmations yet</td></tr>')
+                            $('#respEmptyNote').text('Responses from the invitation page will appear here.')
+                            return
+                        }
+
+                        $('#respTableBody').html(rows.map((r, i) => {
+                            const label = r.name
+                                ? escapeHtml(String(r.name).toUpperCase())
+                                : (type === 'private' && bName ? escapeHtml(bName) : '<span class="text-muted">&mdash;</span>')
+                            const rid = Number(r.responseid || 0)
+                            const canDel = rid > 0
+                            return `
+                            <tr>
+                                <td>${i + 1}</td>
+                                <td>${label}</td>
+                                <td class="text-nowrap">${r.phone ? escapeHtml(r.phone) : '<span class="text-muted">&mdash;</span>'}</td>
+                                <td class="text-right text-nowrap"><span class="badge badge-light border">${Number(r.seats || 0)} attendee(s)</span></td>
+                                <td class="text-nowrap">${escapeHtml(formatDate(r.created_date))}</td>
+                                <td class="text-right">
+                                    ${canDel ? `<button type="button" class="btn btn-xs btn-outline-danger btn-del-resp" data-rid="${rid}" data-bid="${escapeHtml(String(b.bookingid || respBookingId))}" title="Remove entry"><i class="fas fa-trash"></i></button>` : ''}
+                                </td>
+                            </tr>
+                        `
+                        }).join(''))
+                        $('#respEmptyNote').text('')
+                    },
+                    error: function(xhr) {
+                        console.error(xhr.responseText)
+                        $('#respTableBody').html('<tr><td colspan="6" class="text-center text-danger py-3">Server error (' + xhr.status + ')</td></tr>')
+                    }
+                })
+            }
+
+            $(document).on('click', '.btn-del-resp', function() {
+                const rid = $(this).data('rid')
+                const bid = $(this).data('bid')
+                Swal.fire({
+                    title: 'Remove this attendance entry?',
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonColor: '#d33',
+                    confirmButtonText: 'Remove'
+                }).then((r) => {
+                    if (!r.isConfirmed) return
+                    $.ajax({
+                        url: endpoints.deleteResponse,
+                        type: 'POST',
+                        dataType: 'json',
+                        data: { responseid: rid, bookingid: bid },
+                        success: function(res) {
+                            if (!res.success) {
+                                Swal.fire('Error', res.message || 'Failed to remove entry', 'error')
+                                return
+                            }
+                            loadResponses(respBookingId, $('#respModalTitle').text().replace('Attendance List — ', ''))
+                            loadData()
+                            loadStats()
+                        },
+                        error: function(xhr) {
+                            Swal.fire('Error', 'Server error (' + xhr.status + ')', 'error')
+                        }
+                    })
+                })
+            })
+
+            $('#btnClearResp').on('click', function() {
+                if (!respBookingId) return
+                Swal.fire({
+                    title: 'Clear all attendance entries?',
+                    text: 'This empties the attendance list for this booking.',
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonColor: '#d33',
+                    confirmButtonText: 'Clear All'
+                }).then((r) => {
+                    if (!r.isConfirmed) return
+                    $.ajax({
+                        url: endpoints.clearResponses,
+                        type: 'POST',
+                        dataType: 'json',
+                        data: { bookingid: respBookingId },
+                        success: function(res) {
+                            if (!res.success) {
+                                Swal.fire('Error', res.message || 'Failed to clear', 'error')
+                                return
+                            }
+                            loadResponses(respBookingId, $('#respModalTitle').text().replace('Attendance List — ', ''))
+                            loadData()
+                            loadStats()
+                        },
+                        error: function(xhr) {
+                            Swal.fire('Error', 'Server error (' + xhr.status + ')', 'error')
+                        }
+                    })
+                })
             })
 
             $(document).on('click', '.btn-delete', function() {
@@ -750,6 +1040,8 @@
                     phone: fields.phone.val(),
                     floor: fields.floor.val(),
                     seats: fields.seats.val(),
+                    type: fields.type.val(),
+                    max_responses: fields.type.val() === 'public' ? fields.max_responses.val() : '',
                     keterangan: fields.keterangan.val(),
                     status: fields.status.val()
                 }
@@ -763,7 +1055,11 @@
                     return
                 }
                 if (!payload.seats || parseInt(payload.seats, 10) < 1) {
-                    Swal.fire('Validation', 'Number of seats must be at least 1', 'warning')
+                    Swal.fire('Validation', 'Seats per form must be at least 1', 'warning')
+                    return
+                }
+                if (payload.type === 'public' && (!payload.max_responses || parseInt(payload.max_responses, 10) < 1)) {
+                    Swal.fire('Validation', 'Max Responses must be at least 1 for Public booking', 'warning')
                     return
                 }
                 if (!payload.keterangan.trim()) {
