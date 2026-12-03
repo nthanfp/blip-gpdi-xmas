@@ -1178,10 +1178,15 @@
             }
 
             function selectBooking(b) {
+                var filled = parseInt(b.filled_seats, 10) || 0;
+                var perForm = parseInt(b.seats_per_form, 10) || 0;
                 currentBooking = {
                     bookingid: parseInt(b.bookingid, 10) || 0,
                     floor: parseInt(b.floor, 10) || 0,
                     seats: parseInt(b.seats, 10) || 0,
+                    type: b.type === 'public' ? 'public' : 'private',
+                    seats_per_form: perForm,
+                    filled_seats: filled,
                     name: b.name || '',
                     keterangan: b.keterangan || '',
                     assigned_count: parseInt(b.assigned_count, 10) || 0
@@ -1191,7 +1196,10 @@
                 $('#seatBookEmpty').hide();
                 $('#seatBookPanel').show();
                 $('#seatBookTitle').text('#' + currentBooking.bookingid + ' · ' + (currentBooking.name || currentBooking.keterangan) + ' — ' + (b.floor_name || ('Floor ' + currentBooking.floor)));
-                $('#seatBookMeta').html((currentBooking.keterangan ? escapeHtml(currentBooking.keterangan) + ' &middot; ' : '') + '<b>' + currentBooking.assigned_count + ' of ' + currentBooking.seats + '</b> seat(s) reserved');
+                var limitNote = currentBooking.type === 'public'
+                    ? ' <small class="text-muted">(total confirmed: ' + currentBooking.filled_seats + ')</small>'
+                    : '';
+                $('#seatBookMeta').html((currentBooking.keterangan ? escapeHtml(currentBooking.keterangan) + ' &middot; ' : '') + '<b>' + currentBooking.assigned_count + ' of ' + currentBooking.seats + '</b> seat(s) reserved' + limitNote);
                 if (currentBooking.seats > 0) {
                     $('#bookProgress').removeClass('d-none')
                         .text(currentBooking.assigned_count + '/' + currentBooking.seats + ' reserved');
@@ -1200,8 +1208,10 @@
                 }
                 $('#seatBookResults').empty().removeClass('show');
                 scrollToFloor(currentBooking.floor);
-                if (currentBooking.assigned_count >= currentBooking.seats) {
+                if (currentBooking.seats > 0 && currentBooking.assigned_count >= currentBooking.seats) {
                     toast('info', 'Booking is full', 'All ' + currentBooking.seats + ' seat(s) are already reserved.');
+                } else if (currentBooking.type === 'public' && currentBooking.seats === 0) {
+                    toast('info', 'No confirmed seats yet', 'Public booking limit is based on confirmed attendees — waiting for responses.');
                 }
                 updateButtons();
             }
@@ -1383,17 +1393,20 @@
                                 lastBookRows[b.bookingid] = b;
                                 var assigned = parseInt(b.assigned_count, 10) || 0;
                                 var total = parseInt(b.seats, 10) || 0;
+                                var isPub = b.type === 'public';
                                 var badge = (total > 0 && assigned >= total)
                                     ? '<span class="badge badge-secondary">Full</span>'
                                     : '<span class="badge badge-success">' + assigned + '/' + total + '</span>';
+                                var typeTag = isPub ? ' <span class="badge badge-info">Public</span>' : '';
                                 $box.append(
                                     '<button type="button" class="list-group-item list-group-item-action" data-bookingid="' + b.bookingid + '">' +
                                     '<div class="d-flex justify-content-between align-items-start">' +
-                                    '<strong>#' + b.bookingid + ' &middot; ' + escapeHtml(b.name || b.keterangan) + '</strong> ' + badge +
+                                    '<strong>#' + b.bookingid + ' &middot; ' + escapeHtml(b.name || b.keterangan) + typeTag + '</strong> ' + badge +
                                     '</div>' +
                                     '<small class="text-muted d-block">' + escapeHtml(b.floor_name || ('Floor ' + b.floor)) +
                                     (b.phone ? ' &middot; ' + escapeHtml(b.phone) : '') +
-                                    ' &middot; ' + assigned + ' of ' + total + ' seat(s) reserved</small>' +
+                                    ' &middot; ' + assigned + ' of ' + total + ' seat(s) reserved' +
+                                    (isPub ? ' (confirmed total)' : '') + '</small>' +
                                     '</button>'
                                 );
                             });
@@ -1581,7 +1594,10 @@
                             lastBookRows[currentBooking.bookingid].assigned_count = currentBooking.assigned_count;
                         }
                         $('#seatBookMeta').html((currentBooking.keterangan ? escapeHtml(currentBooking.keterangan) + ' &middot; ' : '') +
-                            '<b>' + currentBooking.assigned_count + ' of ' + currentBooking.seats + '</b> seat(s) reserved');
+                            '<b>' + currentBooking.assigned_count + ' of ' + currentBooking.seats + '</b> seat(s) reserved' +
+                            (currentBooking.type === 'public'
+                                ? ' <small class="text-muted">(total confirmed: ' + (currentBooking.filled_seats || 0) + ')</small>'
+                                : ''));
                         $('#bookProgress').removeClass('d-none')
                             .text(currentBooking.assigned_count + '/' + currentBooking.seats + ' reserved');
                         clearSeatSelection();
@@ -1617,7 +1633,10 @@
                             lastBookRows[currentBooking.bookingid].assigned_count = currentBooking.assigned_count;
                         }
                         $('#seatBookMeta').html((currentBooking.keterangan ? escapeHtml(currentBooking.keterangan) + ' &middot; ' : '') +
-                            '<b>' + currentBooking.assigned_count + ' of ' + currentBooking.seats + '</b> seat(s) reserved');
+                            '<b>' + currentBooking.assigned_count + ' of ' + currentBooking.seats + '</b> seat(s) reserved' +
+                            (currentBooking.type === 'public'
+                                ? ' <small class="text-muted">(total confirmed: ' + (currentBooking.filled_seats || 0) + ')</small>'
+                                : ''));
                         $('#bookProgress').removeClass('d-none')
                             .text(currentBooking.assigned_count + '/' + currentBooking.seats + ' reserved');
                         clearSeatSelection();

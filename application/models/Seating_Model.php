@@ -8,15 +8,58 @@ class Seating_Model extends CI_Model
     private $_registration = 'act_xmas_registration';
     private $_booking = 'act_xmas_booking';
 
+    /* Kuota kursi yang boleh di-reserve:
+       Private = seats booking; Public = total isi response (SUM seats attendance) */
+    private function effective_seat_limit($booking)
+    {
+        $seats = (int) $booking['seats'];
+        $type = isset($booking['type']) ? $booking['type'] : 'private';
+        if ($type !== 'public') {
+            return $seats;
+        }
+        if (isset($booking['filled_seats']) && $booking['filled_seats'] !== null) {
+            return (int) $booking['filled_seats'];
+        }
+        if ($this->db->table_exists('act_xmas_booking_response')) {
+            $filled = (int) $this->db->query(
+                'SELECT COALESCE(SUM(seats), 0) AS s FROM act_xmas_booking_response WHERE bookingid = ?',
+                [(int) $booking['bookingid']]
+            )->row()->s;
+            return $filled;
+        }
+        return $seats;
+    }
+
+    private function booking_limit_sql()
+    {
+        $has_type = $this->db->field_exists('type', $this->_booking)
+            && $this->db->field_exists('max_responses', $this->_booking);
+        $type_col = $has_type ? 'b.type' : "'private'";
+        $filled = $this->db->table_exists('act_xmas_booking_response')
+            ? '(SELECT COALESCE(SUM(br.seats), 0) FROM act_xmas_booking_response br WHERE br.bookingid = b.bookingid)'
+            : '0';
+        return [
+            'type_col' => $type_col,
+            'filled_sql' => $filled,
+            'limit_sql' => "CASE WHEN {$type_col} = 'public' THEN {$filled} ELSE b.seats END AS seats",
+            'per_form_sql' => 'b.seats AS seats_per_form',
+        ];
+    }
+
     public function search_bookings($q)
     {
         $q = trim((string) $q);
         $like = '%' . $q . '%';
+        $L = $this->booking_limit_sql();
 
         /* Kosong -> tampilkan booking aktif terbaru (memudahkan discovery) */
         if ($q === '') {
             $rows = $this->db->query(
-                "SELECT b.bookingid, b.floor, b.seats, b.name, b.phone, b.keterangan, b.status,
+                "SELECT b.bookingid, b.floor, b.name, b.phone, b.keterangan, b.status,
+                        {$L['type_col']} AS type,
+                        {$L['filled_sql']} AS filled_seats,
+                        {$L['limit_sql']},
+                        {$L['per_form_sql']},
                         f.name AS floor_name,
                         (SELECT COUNT(*) FROM {$this->_seat} s WHERE s.bookingid = b.bookingid) AS assigned_count
                  FROM {$this->_booking} b
@@ -29,7 +72,11 @@ class Seating_Model extends CI_Model
         }
 
         $rows = $this->db->query(
-            "SELECT b.bookingid, b.floor, b.seats, b.name, b.phone, b.keterangan, b.status,
+            "SELECT b.bookingid, b.floor, b.name, b.phone, b.keterangan, b.status,
+                    {$L['type_col']} AS type,
+                    {$L['filled_sql']} AS filled_seats,
+                    {$L['limit_sql']},
+                    {$L['per_form_sql']},
                     f.name AS floor_name,
                     (SELECT COUNT(*) FROM {$this->_seat} s WHERE s.bookingid = b.bookingid) AS assigned_count
              FROM {$this->_booking} b
@@ -79,6 +126,13 @@ class Seating_Model extends CI_Model
             return ['success' => false, 'message' => 'Floor mismatch with booking'];
         }
 
+        /* Type untuk pesan error (kuota via effective_seat_limit) */
+        if ($this->db->field_exists('type', $this->_booking)) {
+            $t = $this->db->query('SELECT type FROM ' . $this->_booking . ' WHERE bookingid = ?', [$bookingid])->row();
+            $booking['type'] = $t ? $t->type : 'private';
+        }
+        $limit = $this->effective_seat_limit($booking);
+
         $seat_in = implode(',', array_fill(0, count($seats), '?'));
         $seat_rows = $this->db->query(
             "SELECT seat_number, attendeeid, registrationid, bookingid FROM {$this->_seat}
@@ -107,7 +161,7 @@ class Seating_Model extends CI_Model
             }
         }
 
-        /* Kuota booking: assigned sekarang (tanpa target) + target <= booking.seats */
+        /* Kuota booking: assigned sekarang (tanpa target) + target <= limit */
         $assigned_now = (int) $this->db->query(
             'SELECT COUNT(*) AS c FROM ' . $this->_seat . ' WHERE bookingid = ?',
             [$bookingid]
@@ -115,11 +169,15 @@ class Seating_Model extends CI_Model
         $already_in_target = $already_owned; /* sudah dihitung di assigned_now */
         $final_count = $assigned_now + (count($seats) - $already_in_target);
 
-        if ($final_count > (int) $booking['seats']) {
+        if ($final_count > $limit) {
             $this->db->trans_rollback();
+            $type = isset($booking['type']) ? $booking['type'] : 'private';
+            $why = $type === 'public'
+                ? 'total confirmed attendees'
+                : 'booking seats';
             return [
                 'success' => false,
-                'message' => 'Booking holds ' . $booking['seats'] . ' seat(s) but would end up with ' . $final_count . '. Reduce the number of seats or edit the booking first.'
+                'message' => 'Booking limit is ' . $limit . ' seat(s) (' . $why . ') but would end up with ' . $final_count . '. Wait for more responses or edit the booking first.'
             ];
         }
 
