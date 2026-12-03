@@ -66,6 +66,45 @@
         .info-box-wrap:hover .info-box {
             filter: brightness(1.08);
         }
+
+        .greet-banner {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            flex-wrap: wrap;
+        }
+
+        .greet-icon {
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            color: #fff;
+            flex-shrink: 0;
+        }
+
+        .greet-title {
+            font-size: 16px;
+            font-weight: 700;
+            margin: 0;
+            line-height: 1.3;
+        }
+
+        .greet-quote {
+            margin: 2px 0 0;
+            font-size: 12.5px;
+            color: #6c757d;
+            font-style: italic;
+            line-height: 1.45;
+        }
+
+        .greet-quote b {
+            font-style: normal;
+            color: #495057;
+        }
     </style>
 </head>
 
@@ -75,6 +114,17 @@
         <?php $this->load->view('partial/activities/sidebar.php') ?>
 
         <div class="content-wrapper py-4 px-4 text-sm">
+
+            <!-- Sapaan + quote melayani -->
+            <div class="card card-outline card-secondary mb-3">
+                <div class="card-body py-2 px-3 greet-banner">
+                    <span class="greet-icon bg-info" id="greetIcon"><i class="fas fa-sun"></i></span>
+                    <div class="flex-grow-1">
+                        <p class="greet-title" id="greetTitle">Selamat datang</p>
+                        <p class="greet-quote" id="greetQuote"></p>
+                    </div>
+                </div>
+            </div>
 
             <!-- Ringkasan -->
             <div class="row">
@@ -258,6 +308,49 @@
             };
 
             const escapeHtml = (v) => $('<div>').text(v == null ? '' : String(v)).html()
+
+            /* Sapaan berdasar jam lokal + quote melayani */
+            const greetByHour = (h) => {
+                if (h >= 4 && h < 11) return { text: 'Selamat pagi', icon: 'fa-sun', color: 'bg-warning' }
+                if (h >= 11 && h < 15) return { text: 'Selamat siang', icon: 'fa-cloud-sun', color: 'bg-info' }
+                if (h >= 15 && h < 18) return { text: 'Selamat sore', icon: 'fa-cloud-sun', color: 'bg-primary' }
+                return { text: 'Selamat malam', icon: 'fa-moon', color: 'bg-secondary' }
+            }
+
+            const SERVE_QUOTES = [
+                { text: 'Melayani bukan soal pangkat atau keahlian, melainkan hati yang mau melihat sesama.', by: '— Panitia Natal' },
+                { text: 'Barangsiapa mau menjadi besar di antara kamu, hendaklah ia menjadi pelayan.', by: '— Markus 10:43' },
+                { text: 'Setiap pelayanan yang tulus, sekecil apa pun, menyala di mata Tuhan.', by: '— Panitia Natal' },
+                { text: 'Kita melayani bukan karena orang pantas, tetapi karena kita pernah dilayani lebih dulu.', by: '— Panitia Natal' },
+                { text: 'Hendaklah kasih karunia dan damai sejahtera menyertai kamu yang melayani dengan sukacita.', by: '— Panitia Natal' },
+                { text: 'Pelayanan terbaik sering kali tak terlihat — ia hidup di senyum dan kesabaran kecil.', by: '— Panitia Natal' },
+                { text: 'Apa pun yang kamu lakukan untuk saudara-saudaramu yang paling hina, itu kamu lakukan untuk Aku.', by: '— Matius 25:40' },
+                { text: 'Melayani dengan ikhlas adalah cara paling sederhana untuk mencintai sesama.', by: '— Panitia Natal' },
+                { text: 'Jadilah cahaya di tempat pelayanan; bahkan lilin kecil cukup menghangatkan ruangan.', by: '— Panitia Natal' },
+                { text: 'Hati yang melayani tidak pernah kehabisan kekuatan, sebab sumbernya bukan diri sendiri.', by: '— Panitia Natal' },
+                { text: 'Jika Tuhan melayani kita lebih dulu, alasan menolak melayani makin sedikit.', by: '— Panitia Natal' },
+                { text: 'Pelayanan bukan menunggu waktunya tepat, melainkan melangkah saat masih ragu.', by: '— Panitia Natal' },
+                { text: 'Bersiaplah melayani hari ini, sebab sukacita orang lain mungkin lahir dari kesediaanmu.', by: '— Panitia Natal' },
+                { text: 'Siapa menabur kasih akan menuai damai; siapa menabur keluh kesah akan menuai lelah.', by: '— Panitia Natal' },
+                { text: 'Pelayanan yang dijalani bersama, bebannya terasa ringan dan syukurnya melimpah.', by: '— Panitia Natal' },
+                { text: 'Kemuliaan Natal bukan di hiasan, melainkan di hati yang rela melayani.', by: '— Panitia Natal' },
+                { text: 'Pekerjaan kecil yang dikerjakan besar-besaran akan menjadi berkat yang besar.', by: '— Panitia Natal' },
+                { text: 'Melayani dengan senyum hari ini menanam sebutir benih harapan untuk besok.', by: '— Panitia Natal' },
+                { text: 'Kita tidak bisa melakukan semua hal, tapi kita bisa melakukan sesuatu dengan tangan yang terbuka.', by: '— Panitia Natal' },
+                { text: 'Di setiap kursi yang terisi, ada cerita iman yang menunggu untuk didengar.', by: '— Panitia Natal' }
+            ]
+
+            const renderGreeting = () => {
+                const now = new Date()
+                const g = greetByHour(now.getHours())
+                const quote = SERVE_QUOTES[Math.floor(Math.random() * SERVE_QUOTES.length)]
+                const icon = $('#greetIcon')
+                icon.removeClass('bg-warning bg-info bg-primary bg-secondary').addClass(g.color)
+                icon.html(`<i class="fas ${g.icon}"></i>`)
+                $('#greetTitle').text(`${g.text}, Admin!`)
+                $('#greetQuote').html(`${escapeHtml(quote.text)} <b>${escapeHtml(quote.by)}</b>`)
+            }
+            renderGreeting()
 
             const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 

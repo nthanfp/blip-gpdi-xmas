@@ -179,6 +179,27 @@ class Registration extends CI_Controller
         $this->respond($this->Registration_Model->data_delete_attendee($id));
     }
 
+    public function data_merge()
+    {
+        if (!$this->guard_menu_access($this->_menuid, 'update')) {
+            return;
+        }
+
+        $target = $this->input->post('target_id', true);
+        $sources = $this->input->post('source_ids', true);
+
+        if ($target === null || $target === '') {
+            $this->respond(['success' => false, 'message' => 'Target registration is required']);
+            return;
+        }
+
+        if (!is_array($sources)) {
+            $sources = [];
+        }
+
+        $this->respond($this->Registration_Model->data_merge($target, $sources));
+    }
+
     public function data_capacity()
     {
         if (!$this->guard_menu_access($this->_menuid, 'update')) {

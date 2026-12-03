@@ -84,6 +84,20 @@
                 </div>
             </div>
 
+            <!-- Merge selected registrations (Group view) -->
+            <div class="card card-outline card-secondary mb-2 d-none" id="mergeBar">
+                <div class="card-body py-2 px-2 d-flex align-items-center flex-wrap">
+                    <span class="badge badge-info mr-2" id="mergeCount">0 selected</span>
+                    <button type="button" class="btn btn-sm btn-primary mr-1" id="btnMerge" disabled>
+                        <i class="fas fa-object-group"></i> Merge
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="btnMergeClear">
+                        <i class="fas fa-times"></i> Clear
+                    </button>
+                    <small class="text-muted d-block w-100 mt-1">Pick 2+ registrations, then Merge into one. Same floor only; attendees &amp; seats move to the target, source rows are deleted.</small>
+                </div>
+            </div>
+
             <div class="card card-outline card-secondary mb-0">
                 <div class="card-header py-1 px-2 view-header">
                     <h3 class="card-title text-sm py-1 mb-0"><i class="fas fa-list mr-1"></i> <span id="viewTitle">Registration List</span></h3>
@@ -267,6 +281,33 @@
             </div>
         </div>
 
+        <!-- Modal Merge: pilih registrasi target -->
+        <div class="modal fade" id="modalMerge" tabindex="-1" role="dialog" aria-hidden="true">
+            <div class="modal-dialog">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title"><i class="fas fa-object-group mr-1"></i> Merge Registrations</h5>
+                        <button type="button" class="close" data-dismiss="modal">
+                            <span>&times;</span>
+                        </button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="text-sm mb-2">All attendees (and their seats) move into the <strong>target</strong> registration. Source registrations are deleted. Target keeps its phone, code, floor &amp; status.</p>
+                        <div id="mergeTargetList"></div>
+                        <div class="alert alert-warning py-2 px-2 mb-0 text-sm d-none" id="mergeFloorWarn">
+                            <i class="fas fa-exclamation-triangle mr-1"></i> Selected registrations span different floors — merge only works within one floor.
+                        </div>
+                    </div>
+                    <div class="modal-footer py-2">
+                        <button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal">Cancel</button>
+                        <button type="button" class="btn btn-primary btn-sm" id="btnMergeSubmit" disabled>
+                            <i class="fas fa-object-group mr-1"></i> Merge into target
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- Modal Detail -->
         <div class="modal fade" id="modalDetail" tabindex="-1" role="dialog" aria-hidden="true">
             <div class="modal-dialog modal-lg">
@@ -356,6 +397,7 @@
                 status: '<?= site_url("activities/registration/data_status") ?>',
                 delete: '<?= site_url("activities/registration/data_delete") ?>',
                 deleteAttendee: '<?= site_url("activities/registration/data_delete_attendee") ?>',
+                merge: '<?= site_url("activities/registration/data_merge") ?>',
                 capacity: '<?= site_url("activities/registration/data_capacity") ?>'
             }
 
@@ -525,8 +567,9 @@
                 }
 
                 const people = state.view === 'people'
+                const group = state.view === 'group'
                 $('#tableHead').html(`
-                    <th class="d-none">ID</th>
+                    ${group ? '<th style="width:28px"><input type="checkbox" id="checkAllMerge" title="Select all on page"></th>' : '<th class="d-none">ID</th>'}
                     ${thSort('code', 'Code')}
                     ${thSort('phone', 'Phone')}
                     ${thSort('floor', 'Floor')}
@@ -546,6 +589,7 @@
                 $('#btnViewPeople').toggleClass('active', view === 'people')
                 $('#btnViewDupes').toggleClass('active', view === 'dupes')
                 $('#viewTitle').text(view === 'dupes' ? 'Duplicate Registrations' : 'Registration List')
+                clearMergeSelection()
                 updatePrintExport()
                 renderHead()
                 loadData()
@@ -606,6 +650,31 @@
                 </button>`
 
             const dupeGroups = {}
+            const selectedRegs = new Map() /* registrationid -> { code, floor, status, people, names } */
+
+            const isGroupView = () => state.view === 'group'
+
+            const updateMergeBar = () => {
+                const n = selectedRegs.size
+                $('#mergeCount').text(n + ' selected')
+                $('#mergeBar').toggleClass('d-none', !isGroupView() || n === 0)
+                $('#btnMerge').prop('disabled', n < 2)
+            }
+
+            const clearMergeSelection = () => {
+                selectedRegs.clear()
+                $('#tableBody').find('.row-check').prop('checked', false)
+                $('#checkAllMerge').prop('checked', false).prop('indeterminate', false)
+                updateMergeBar()
+            }
+
+            const syncMergeCheckAll = () => {
+                if (!isGroupView()) return
+                const boxes = $('#tableBody').find('.row-check')
+                const checked = boxes.filter(':checked').length
+                $('#checkAllMerge').prop('checked', boxes.length > 0 && checked === boxes.length)
+                $('#checkAllMerge').prop('indeterminate', checked > 0 && checked < boxes.length)
+            }
 
             const renderDupesRows = (groups) => {
                 Object.keys(dupeGroups).forEach((k) => delete dupeGroups[k])
@@ -673,7 +742,8 @@
                             const emptyMsg = state.view === 'dupes'
                                 ? 'No duplicate registrations found (same phone in 2+ codes)'
                                 : 'No data found'
-                            tableBody.html(`<tr><td colspan="8" class="text-center text-muted py-4">${emptyMsg}</td></tr>`)
+                            const cols = state.view === 'dupes' ? 5 : (state.view === 'group' ? 9 : 8)
+                            tableBody.html(`<tr><td colspan="${cols}" class="text-center text-muted py-4">${emptyMsg}</td></tr>`)
                         } else if (state.view === 'dupes') {
                             tableBody.html(renderDupesRows(rows))
                         } else {
@@ -694,8 +764,16 @@
                                 }
 
                                 const actions = renderActions(row.registrationid)
+                                const rid = String(row.registrationid)
+                                const checked = selectedRegs.has(rid) ? 'checked' : ''
                                 return `
                                 <tr>
+                                    <td><input type="checkbox" class="row-check" data-id="${escapeHtml(rid)}"
+                                        data-code="${escapeHtml(row.ref_code || '')}"
+                                        data-floor="${escapeHtml(row.floor)}"
+                                        data-status="${escapeHtml(row.status)}"
+                                        data-people="${escapeHtml(row.attendee_count)}"
+                                        data-names="${escapeHtml(row.attendee_names || '')}" ${checked}></td>
                                     <td class="d-none">${escapeHtml(row.registrationid)}</td>
                                     <td><code>${escapeHtml(row.ref_code || '-')}</code></td>
                                     <td>${escapeHtml(row.phone || '-')}</td>
@@ -710,6 +788,10 @@
                                 </tr>`
                             }).join('')
                             tableBody.html(html)
+                            if (isGroupView()) {
+                                syncMergeCheckAll()
+                                updateMergeBar()
+                            }
                         }
 
                         const total = Number(pag.total || 0)
@@ -1224,6 +1306,151 @@
                             Swal.fire('Success', response.message || 'Quota saved', 'success')
                             $('#modalKuota').modal('hide')
                             loadStats()
+                        },
+                        complete: function () {
+                            $.LoadingOverlay('hide');
+                        },
+                        error: function (xhr) {
+                            console.error(xhr.responseText);
+                            Swal.fire('Error', 'Server error (' + xhr.status + ')', 'error')
+                        }
+                    })
+                })
+            })
+
+            /* Merge (Group view): multi-select → pilih target → pindahkan attendee */
+            $(document).on('change', '#checkAllMerge', function () {
+                const checked = $(this).is(':checked')
+                $('#tableBody').find('.row-check').each(function () {
+                    $(this).prop('checked', checked)
+                    const id = String($(this).data('id'))
+                    if (checked) {
+                        selectedRegs.set(id, {
+                            code: String($(this).data('code') || ''),
+                            floor: String($(this).data('floor') || ''),
+                            status: String($(this).data('status') || ''),
+                            people: String($(this).data('people') || '0'),
+                            names: String($(this).data('names') || '')
+                        })
+                    } else {
+                        selectedRegs.delete(id)
+                    }
+                })
+                updateMergeBar()
+            })
+
+            $(document).on('change', '.row-check', function () {
+                const id = String($(this).data('id'))
+                if ($(this).is(':checked')) {
+                    selectedRegs.set(id, {
+                        code: String($(this).data('code') || ''),
+                        floor: String($(this).data('floor') || ''),
+                        status: String($(this).data('status') || ''),
+                        people: String($(this).data('people') || '0'),
+                        names: String($(this).data('names') || '')
+                    })
+                } else {
+                    selectedRegs.delete(id)
+                }
+                syncMergeCheckAll()
+                updateMergeBar()
+            })
+
+            $('#btnMergeClear').on('click', clearMergeSelection)
+
+            $('#btnMerge').on('click', function () {
+                if (selectedRegs.size < 2) {
+                    Swal.fire('Warning', 'Select at least 2 registrations to merge.', 'warning')
+                    return
+                }
+
+                const floors = new Set(Array.from(selectedRegs.values()).map((r) => r.floor))
+                $('#mergeFloorWarn').toggleClass('d-none', floors.size === 1)
+
+                /* Default target: registrasi dengan jumlah orang terbanyak, fallback pertama */
+                let bestId = ''
+                let bestPeople = -1
+                selectedRegs.forEach((meta, id) => {
+                    const p = parseInt(meta.people, 10) || 0
+                    if (p > bestPeople) {
+                        bestPeople = p
+                        bestId = id
+                    }
+                })
+
+                const items = Array.from(selectedRegs.entries()).map(([id, m]) => `
+                    <div class="custom-control custom-radio mb-2 pb-2 border-bottom">
+                        <input type="radio" class="custom-control-input merge-target" name="mergeTarget"
+                            id="mt-${escapeHtml(id)}" value="${escapeHtml(id)}"${id === bestId ? ' checked' : ''}>
+                        <label class="custom-control-label w-100" for="mt-${escapeHtml(id)}">
+                            <div class="d-flex justify-content-between align-items-center flex-wrap">
+                                <code>${escapeHtml(m.code || '#' + id)}</code>
+                                <span>
+                                    ${statusBadge(m.status)}
+                                    <span class="badge badge-secondary">Floor ${escapeHtml(m.floor)}</span>
+                                    <span class="badge badge-info">${escapeHtml(m.people)} people</span>
+                                </span>
+                            </div>
+                            <div class="text-muted text-sm" style="word-break:break-word">${escapeHtml(truncateNames(m.names))}</div>
+                        </label>
+                    </div>`).join('')
+
+                $('#mergeTargetList').html(items)
+                $('#btnMergeSubmit').prop('disabled', floors.size !== 1)
+                $('#modalMerge').modal('show')
+            })
+
+            $(document).on('change', '.merge-target', function () {
+                $('#btnMergeSubmit').prop('disabled', false)
+            })
+
+            $('#btnMergeSubmit').on('click', function () {
+                const target = String($('input[name="mergeTarget"]:checked').val() || '')
+                if (!target) {
+                    Swal.fire('Warning', 'Pick the target registration.', 'warning')
+                    return
+                }
+
+                const sources = Array.from(selectedRegs.keys()).filter((id) => id !== target)
+                if (!sources.length) {
+                    Swal.fire('Warning', 'Need at least 1 source besides the target.', 'warning')
+                    return
+                }
+
+                const targetMeta = selectedRegs.get(target)
+                const totalPeople = Array.from(selectedRegs.values()).reduce((sum, m) => sum + (parseInt(m.people, 10) || 0), 0)
+
+                Swal.fire({
+                    title: 'Merge ' + sources.length + ' registration(s) into ' + (targetMeta.code || '#' + target) + '?',
+                    html: 'Attendees &amp; seats move to the target. Source rows (codes: ' +
+                        sources.map((id) => escapeHtml(selectedRegs.get(id).code || id)).join(', ') +
+                        ') will be <strong>deleted</strong>.<br>Target ends with ~' + totalPeople + ' people.',
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonText: 'Yes, merge'
+                }).then(function (res) {
+                    if (!res.isConfirmed) return
+
+                    $.ajax({
+                        url: endpoints.merge,
+                        type: 'POST',
+                        dataType: 'json',
+                        data: {
+                            target_id: target,
+                            source_ids: sources
+                        },
+                        beforeSend: function () {
+                            $.LoadingOverlay('show', { background: 'rgba(0, 0, 0, 0.25)' });
+                        },
+                        success: function (response) {
+                            if (!response.success) {
+                                Swal.fire('Error', response.message || 'Merge failed', 'error')
+                                return
+                            }
+                            $('#modalMerge').modal('hide')
+                            clearMergeSelection()
+                            Swal.fire('Success', response.message || 'Merged', 'success')
+                            refresh()
                         },
                         complete: function () {
                             $.LoadingOverlay('hide');

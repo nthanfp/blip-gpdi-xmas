@@ -721,4 +721,120 @@ class Registration_Model extends CI_Model
             'message' => 'Floor quota updated: Floor 1 = ' . (int) $cap1 . ', Floor 2 = ' . (int) $cap2
         ];
     }
+
+    /* Merge beberapa registrasi sumber ke 1 registrasi target.
+       Attendee (termasuk status & kursi) pindah ke target; registrasi sumber dihapus.
+       Wajib 1 lantai agar kursi (floor_id) tetap valid. */
+    public function data_merge($target_id, $source_ids)
+    {
+        $target_id = (int) $target_id;
+        if (!$target_id) {
+            return ['success' => false, 'message' => 'Target registration is required'];
+        }
+
+        $sources = [];
+        foreach ((array) $source_ids as $sid) {
+            $sid = (int) $sid;
+            if ($sid > 0 && $sid !== $target_id) {
+                $sources[] = $sid;
+            }
+        }
+        $sources = array_values(array_unique($sources));
+
+        if (!$sources) {
+            return ['success' => false, 'message' => 'Select at least 2 registrations to merge (1 target + 1+ sources).'];
+        }
+
+        $all_ids = array_merge([$target_id], $sources);
+        $in = implode(',', array_fill(0, count($all_ids), '?'));
+        $regs = $this->db->query(
+            'SELECT registrationid, floor, ref_code, status FROM ' . $this->_table .
+            ' WHERE registrationid IN (' . $in . ')',
+            $all_ids
+        )->result();
+
+        if (count($regs) !== count($all_ids)) {
+            return ['success' => false, 'message' => 'One or more registrations not found.'];
+        }
+
+        $by_id = [];
+        $floor = null;
+        foreach ($regs as $r) {
+            $by_id[(int) $r->registrationid] = $r;
+            if ($floor === null) {
+                $floor = (int) $r->floor;
+            } elseif ((int) $r->floor !== $floor) {
+                return ['success' => false, 'message' => 'Merge only works for registrations on the same floor.'];
+            }
+        }
+
+        $target = $by_id[$target_id];
+        $target_code = $target->ref_code ?: ('#' . $target_id);
+
+        // Primary lama target dipertahankan; jika tidak ada, pakai attendee pertama hasil merge
+        $keep_primary = $this->db->query(
+            'SELECT attendeeid FROM ' . $this->_attendee . '
+             WHERE registrationid = ? AND is_primary = 1
+             ORDER BY attendeeid ASC LIMIT 1',
+            [$target_id]
+        )->row();
+        $keep_primary_id = $keep_primary ? (int) $keep_primary->attendeeid : 0;
+
+        $this->db->trans_begin();
+
+        // Pindahkan attendee ke target (kursi ikut via registrationid pada act_seating_seat)
+        $src_in = implode(',', array_fill(0, count($sources), '?'));
+        $this->db->query(
+            'UPDATE ' . $this->_attendee . ' SET registrationid = ? WHERE registrationid IN (' . $src_in . ')',
+            array_merge([$target_id], $sources)
+        );
+
+        // Sinkronkan registrationid pada kursi yang sudah terisi attendee
+        $this->db->query(
+            'UPDATE act_seating_seat SET registrationid = ?
+             WHERE registrationid IN (' . $src_in . ') AND attendeeid IS NOT NULL',
+            array_merge([$target_id], $sources)
+        );
+
+        // Hanya 1 is_primary per registrasi
+        $this->db->where('registrationid', $target_id)
+            ->where('is_primary', 1)
+            ->update($this->_attendee, ['is_primary' => 0]);
+
+        if ($keep_primary_id) {
+            $this->db->where('attendeeid', $keep_primary_id)
+                ->update($this->_attendee, ['is_primary' => 1]);
+        } else {
+            $first = $this->db->query(
+                'SELECT attendeeid FROM ' . $this->_attendee . '
+                 WHERE registrationid = ? ORDER BY attendeeid ASC LIMIT 1',
+                [$target_id]
+            )->row();
+            if ($first) {
+                $this->db->where('attendeeid', (int) $first->attendeeid)
+                    ->update($this->_attendee, ['is_primary' => 1]);
+            }
+        }
+
+        // Registrasi sumber sudah kosong dari attendee — hapus
+        $this->db->where_in('registrationid', $sources)->delete($this->_table);
+
+        if ($this->db->trans_status() === FALSE) {
+            $this->db->trans_rollback();
+            return ['success' => false, 'message' => 'Merge failed. Please try again.'];
+        }
+
+        $this->db->trans_commit();
+
+        $moved = (int) $this->db->query(
+            'SELECT COUNT(*) AS c FROM ' . $this->_attendee . ' WHERE registrationid = ?',
+            [$target_id]
+        )->row()->c;
+
+        return [
+            'success' => true,
+            'message' => 'Merged ' . count($sources) . ' registration(s) into ' . $target_code .
+                ' (' . $moved . ' attendee(s) total).'
+        ];
+    }
 }
