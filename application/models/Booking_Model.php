@@ -40,6 +40,16 @@ class Booking_Model extends CI_Model
                 'rules' => 'required|integer|greater_than[0]'
             ],
             [
+                'field' => 'type',
+                'label' => 'Type',
+                'rules' => 'required|in_list[private,public]'
+            ],
+            [
+                'field' => 'max_responses',
+                'label' => 'Max Responses',
+                'rules' => 'integer|greater_than[0]'
+            ],
+            [
                 'field' => 'phone',
                 'label' => 'Phone',
                 'rules' => 'max_length[20]'
@@ -52,6 +62,23 @@ class Booking_Model extends CI_Model
         ];
     }
 
+    /* Kursi yang di-hold 1 booking: private = seats; public = seats × max_responses */
+    public function held_seats($seats, $type, $max_responses)
+    {
+        $seats = (int) $seats;
+        if ($type === 'public') {
+            $max = max(1, (int) $max_responses);
+            return $seats * $max;
+        }
+        return $seats;
+    }
+
+    private function has_type_columns()
+    {
+        return $this->db->field_exists('type', $this->_table)
+            && $this->db->field_exists('max_responses', $this->_table);
+    }
+
     /* Total kursi yang ditahan (booking aktif) per lantai => [floor => seats] */
     public function booked_by_floor($exclude_bookingid = null)
     {
@@ -59,9 +86,19 @@ class Booking_Model extends CI_Model
             return [];
         }
 
-        $sql = 'SELECT floor, COALESCE(SUM(seats), 0) AS seats
-                FROM ' . $this->_table . '
-                WHERE status = 0';
+        if ($this->has_type_columns()) {
+            $sql = 'SELECT floor, COALESCE(SUM(
+                        CASE WHEN type = \'public\' AND max_responses > 0
+                             THEN seats * max_responses
+                             ELSE seats END
+                    ), 0) AS seats
+                    FROM ' . $this->_table . '
+                    WHERE status = 0';
+        } else {
+            $sql = 'SELECT floor, COALESCE(SUM(seats), 0) AS seats
+                    FROM ' . $this->_table . '
+                    WHERE status = 0';
+        }
         $bind = [];
 
         if ($exclude_bookingid !== null) {
@@ -78,6 +115,57 @@ class Booking_Model extends CI_Model
             $map[(int) $r->floor] = (int) $r->seats;
         }
         return $map;
+    }
+
+    /* Response undangan (public: banyak; private: ≤1) */
+    public function responses($bookingid)
+    {
+        if (!$this->db->table_exists('act_xmas_booking_response')) {
+            return [];
+        }
+        return $this->db->query(
+            'SELECT responseid, name, phone, seats, created_date
+             FROM act_xmas_booking_response
+             WHERE bookingid = ?
+             ORDER BY responseid ASC',
+            [(int) $bookingid]
+        )->result();
+    }
+
+    public function response_count($bookingid)
+    {
+        if (!$this->db->table_exists('act_xmas_booking_response')) {
+            return 0;
+        }
+        return (int) $this->db->query(
+            'SELECT COUNT(*) AS c FROM act_xmas_booking_response WHERE bookingid = ?',
+            [(int) $bookingid]
+        )->row()->c;
+    }
+
+    /* Kapasitas responden: private = 1; public = max_responses */
+    public function max_respondents($type, $max_responses)
+    {
+        if ($type === 'public') {
+            return max(1, (int) $max_responses);
+        }
+        return 1;
+    }
+
+    private function normalize_type_input(array $input)
+    {
+        $type = strtolower(trim((string) ($input['type'] ?? 'private')));
+        if (!in_array($type, ['private', 'public'], true)) {
+            $type = 'private';
+        }
+        $max = null;
+        if ($type === 'public') {
+            $max = (int) ($input['max_responses'] ?? 0);
+            if ($max < 1) {
+                return ['error' => 'Max Responses must be at least 1 for Public booking.'];
+            }
+        }
+        return ['type' => $type, 'max_responses' => $max];
     }
 
     /* Jemaat terdaftar (bukan cancelled) per lantai => [floor => people] */
@@ -98,7 +186,7 @@ class Booking_Model extends CI_Model
         return $map;
     }
 
-    public function data_list($page = 1, $per_page = 10, $search = '', $floor = '')
+    public function data_list($page = 1, $per_page = 10, $search = '', $floor = '', $status = '0')
     {
         $page = max(1, (int) $page);
         $per_page = max(1, (int) $per_page);
@@ -106,9 +194,19 @@ class Booking_Model extends CI_Model
 
         /* Select eksplisit: b.name dan f.name sama-sama kolom "name" —
            SELECT * membuat nama floor menimpa nama booking (collision). */
-        $this->db->select('b.*, f.name AS floor_name', false);
+        $has_type = $this->has_type_columns();
+        $resp_join = $this->db->table_exists('act_xmas_booking_response') ? 'LEFT JOIN act_xmas_booking_response br ON br.bookingid = b.bookingid' : '';
+        $resp_cols = $resp_join !== ''
+            ? ', COUNT(br.responseid) AS response_count, COALESCE(SUM(br.seats), 0) AS filled_seats'
+            : ', 0 AS response_count, 0 AS filled_seats';
+        $type_cols = $has_type ? ', b.type, b.max_responses' : ", 'private' AS type, NULL AS max_responses";
+
+        $this->db->select('b.*, f.name AS floor_name' . $type_cols . $resp_cols, false);
         $this->db->from($this->_table . ' b');
         $this->db->join('set_xmas_floor f', 'f.floor = b.floor', 'left');
+        if ($resp_join !== '') {
+            $this->db->join('act_xmas_booking_response br', 'br.bookingid = b.bookingid', 'left');
+        }
 
         if ($search !== '') {
             $this->db->group_start()
@@ -123,8 +221,18 @@ class Booking_Model extends CI_Model
             $this->db->where('b.floor', (int) $floor);
         }
 
+        /* Status: '' = all; '0'|'1' = filter (default Active dari controller) */
+        if ($status === '' || $status === null) {
+            /* tampilkan semua */
+        } elseif ((string) $status === '1') {
+            $this->db->where('b.status', 1);
+        } else {
+            $this->db->where('b.status', 0);
+        }
+
         $total = $this->db->count_all_results('', false);
 
+        $this->db->group_by('b.bookingid');
         $this->db->order_by('b.bookingid', 'DESC');
         $this->db->limit($per_page, $offset);
         $rows = $this->db->get()->result();
@@ -153,6 +261,13 @@ class Booking_Model extends CI_Model
         $keterangan = trim((string) ($input['keterangan'] ?? ''));
         $status = !empty($input['status']) ? 1 : 0;
 
+        $norm = $this->normalize_type_input($input);
+        if (isset($norm['error'])) {
+            return ['success' => false, 'message' => $norm['error']];
+        }
+        $type = $norm['type'];
+        $max_responses = $norm['max_responses'];
+
         if ($name === '' || mb_strlen($name) > 100) {
             return ['success' => false, 'message' => 'Name is required (max 100 characters).'];
         }
@@ -165,6 +280,8 @@ class Booking_Model extends CI_Model
         if ($seats < 1) {
             return ['success' => false, 'message' => 'Number of seats must be at least 1.'];
         }
+
+        $held = $this->held_seats($seats, $type, $max_responses);
 
         $this->db->trans_begin();
 
@@ -185,11 +302,11 @@ class Booking_Model extends CI_Model
             $booked = $booked_map[$floor] ?? 0;
             $remaining = max(0, (int) $floor_row->capacity - $registered - $booked);
 
-            if ($seats > $remaining) {
+            if ($held > $remaining) {
                 $this->db->trans_rollback();
                 return [
                     'success' => false,
-                    'message' => 'Remaining quota for ' . $floor_row->name . ' is only ' . $remaining . ' seat(s). Booking cannot exceed the remaining quota.'
+                    'message' => 'Remaining quota for ' . $floor_row->name . ' is only ' . $remaining . ' seat(s). Booking requires ' . $held . ' seat(s) (' . ($type === 'public' ? 'seats × max responses' : 'seats') . ') and cannot exceed the remaining quota.'
                 ];
             }
         }
@@ -202,7 +319,7 @@ class Booking_Model extends CI_Model
 
         $admin_id = $this->current_user_id();
 
-        $insert = $this->db->insert($this->_table, [
+        $insert = [
             'bookingid' => $bookingid,
             'floor' => $floor,
             'seats' => $seats,
@@ -212,7 +329,12 @@ class Booking_Model extends CI_Model
             'status' => $status,
             'created_by' => $admin_id,
             'created_date' => date('Y-m-d H:i:s')
-        ]);
+        ];
+        if ($this->has_type_columns()) {
+            $insert['type'] = $type;
+            $insert['max_responses'] = $max_responses;
+        }
+        $insert = $this->db->insert($this->_table, $insert);
 
         if (!$insert || $this->db->trans_status() === FALSE) {
             $this->db->trans_rollback();
@@ -240,7 +362,7 @@ class Booking_Model extends CI_Model
         $id = (int) $id;
         $item = $this->db->get_where($this->_table, ['bookingid' => $id])->row();
         if (!$item) {
-            return ['success' => false, 'message' => 'Booking not found.'];
+            return ['success' => false, 'message' => 'Booking not found'];
         }
 
         $floor = (int) ($input['floor'] ?? 0);
@@ -249,6 +371,19 @@ class Booking_Model extends CI_Model
         $phone = trim((string) ($input['phone'] ?? ''));
         $keterangan = trim((string) ($input['keterangan'] ?? ''));
         $status = !empty($input['status']) ? 1 : 0;
+
+        $has_type = $this->has_type_columns();
+        if ($has_type) {
+            $norm = $this->normalize_type_input($input);
+            if (isset($norm['error'])) {
+                return ['success' => false, 'message' => $norm['error']];
+            }
+            $type = $norm['type'];
+            $max_responses = $norm['max_responses'];
+        } else {
+            $type = 'private';
+            $max_responses = null;
+        }
 
         if ($name === '' || mb_strlen($name) > 100) {
             return ['success' => false, 'message' => 'Name is required (max 100 characters).'];
@@ -263,12 +398,24 @@ class Booking_Model extends CI_Model
             return ['success' => false, 'message' => 'Number of seats must be at least 1.'];
         }
 
+        $held = $this->held_seats($seats, $type, $max_responses);
+
         /* Kursi yang sudah di-assign di Seating Layout tidak boleh dilepas diam-diam */
         $assigned = (int) $this->db->where('bookingid', $id)->count_all_results('act_seating_seat');
-        if ($seats < $assigned) {
+        if ($held < $assigned) {
             return [
                 'success' => false,
-                'message' => 'This booking already has ' . $assigned . ' seat(s) assigned in Seating Layout. Cannot reduce to ' . $seats . ' — release the seats first.'
+                'message' => 'This booking already has ' . $assigned . ' seat(s) assigned in Seating Layout. Cannot reduce held quota to ' . $held . ' — release the seats first.'
+            ];
+        }
+
+        /* Response private ≤1; public ≤ max_responses */
+        $rc = $this->response_count($id);
+        $max_resp = $this->max_respondents($type, $max_responses);
+        if ($rc > $max_resp) {
+            return [
+                'success' => false,
+                'message' => 'This booking already has ' . $rc . ' response(s). Cannot lower the limit below that (current limit ' . $max_resp . ').'
             ];
         }
 
@@ -291,11 +438,11 @@ class Booking_Model extends CI_Model
             $booked = $booked_map[$floor] ?? 0;
             $remaining = max(0, (int) $floor_row->capacity - $registered - $booked);
 
-            if ($seats > $remaining) {
+            if ($held > $remaining) {
                 $this->db->trans_rollback();
                 return [
                     'success' => false,
-                    'message' => 'Remaining quota for ' . $floor_row->name . ' is only ' . $remaining . ' seat(s). Booking cannot exceed the remaining quota.'
+                    'message' => 'Remaining quota for ' . $floor_row->name . ' is only ' . $remaining . ' seat(s). Booking requires ' . $held . ' seat(s) and cannot exceed the remaining quota.'
                 ];
             }
         }
@@ -305,7 +452,7 @@ class Booking_Model extends CI_Model
            where itu ikut ter-compile ke query mst_admin (error 1054). */
         $admin_id = $this->current_user_id();
 
-        $update = $this->db->where('bookingid', $id)->update($this->_table, [
+        $update_data = [
             'floor' => $floor,
             'seats' => $seats,
             'name' => $name,
@@ -314,7 +461,13 @@ class Booking_Model extends CI_Model
             'status' => $status,
             'modified_by' => $admin_id,
             'modified_date' => date('Y-m-d H:i:s')
-        ]);
+        ];
+        if ($has_type) {
+            $update_data['type'] = $type;
+            $update_data['max_responses'] = $max_responses;
+        }
+
+        $update = $this->db->where('bookingid', $id)->update($this->_table, $update_data);
 
         if (!$update || $this->db->trans_status() === FALSE) {
             $this->db->trans_rollback();
@@ -351,6 +504,80 @@ class Booking_Model extends CI_Model
         ];
     }
 
+    /* Hapus 1 response attendance; sinkron confirmed_count di booking */
+    public function delete_response($responseid, $bookingid)
+    {
+        $responseid = (int) $responseid;
+        $bookingid = (int) $bookingid;
+        if ($responseid <= 0 || $bookingid <= 0) {
+            return ['success' => false, 'message' => 'Invalid response ID.'];
+        }
+        if (!$this->db->table_exists('act_xmas_booking_response')) {
+            return ['success' => false, 'message' => 'Response table not found.'];
+        }
+
+        $row = $this->db->get_where('act_xmas_booking_response', [
+            'responseid' => $responseid,
+            'bookingid' => $bookingid
+        ])->row();
+        if (!$row) {
+            return ['success' => false, 'message' => 'Response not found.'];
+        }
+
+        $this->db->trans_begin();
+        $this->db->delete('act_xmas_booking_response', ['responseid' => $responseid]);
+
+        $sum = (int) $this->db->query(
+            'SELECT COALESCE(SUM(seats), 0) AS s FROM act_xmas_booking_response WHERE bookingid = ?',
+            [$bookingid]
+        )->row()->s;
+
+        $update = ['confirmed_count' => $sum > 0 ? $sum : null];
+        if ($sum === 0) {
+            $update['confirmed_date'] = null;
+        }
+        $this->db->where('bookingid', $bookingid)->update($this->_table, $update);
+
+        if ($this->db->trans_status() === FALSE) {
+            $this->db->trans_rollback();
+            return ['success' => false, 'message' => 'Failed to delete response.'];
+        }
+        $this->db->trans_commit();
+
+        return [
+            'success' => true,
+            'message' => 'Attendance entry removed.',
+            'data' => ['filled' => $this->response_count($bookingid)]
+        ];
+    }
+
+    /* Kosongkan semua response 1 booking */
+    public function clear_responses($bookingid)
+    {
+        $bookingid = (int) $bookingid;
+        if ($bookingid <= 0) {
+            return ['success' => false, 'message' => 'Invalid booking ID.'];
+        }
+        if (!$this->db->table_exists('act_xmas_booking_response')) {
+            return ['success' => false, 'message' => 'Response table not found.'];
+        }
+
+        $this->db->trans_begin();
+        $this->db->delete('act_xmas_booking_response', ['bookingid' => $bookingid]);
+        $this->db->where('bookingid', $bookingid)->update($this->_table, [
+            'confirmed_count' => null,
+            'confirmed_date' => null
+        ]);
+
+        if ($this->db->trans_status() === FALSE) {
+            $this->db->trans_rollback();
+            return ['success' => false, 'message' => 'Failed to clear responses.'];
+        }
+        $this->db->trans_commit();
+
+        return ['success' => true, 'message' => 'All attendance entries cleared.'];
+    }
+
     /* Ubah status banyak booking sekaligus (0=Active, 1=Cancelled).
        Cancelled → kursi di Seating Layout dilepas; Active → cek sisa kuota per lantai. */
     public function data_bulk_status(array $ids, $status)
@@ -366,10 +593,11 @@ class Booking_Model extends CI_Model
         }
 
         $in = implode(',', array_fill(0, count($ids), '?'));
-        $rows = $this->db->query(
-            "SELECT bookingid, floor, seats, status FROM {$this->_table} WHERE bookingid IN ({$in})",
-            $ids
-        )->result();
+        $sql = "SELECT bookingid, floor, seats, status FROM {$this->_table} WHERE bookingid IN ({$in})";
+        if ($this->has_type_columns()) {
+            $sql = "SELECT bookingid, floor, seats, status, type, max_responses FROM {$this->_table} WHERE bookingid IN ({$in})";
+        }
+        $rows = $this->db->query($sql, $ids)->result();
 
         if (!$rows) {
             return ['success' => false, 'message' => 'Bookings not found.'];
@@ -381,7 +609,9 @@ class Booking_Model extends CI_Model
             foreach ($rows as $r) {
                 if ((int) $r->status === 0) continue;
                 $f = (int) $r->floor;
-                $add[$f] = ($add[$f] ?? 0) + (int) $r->seats;
+                $type = isset($r->type) ? $r->type : 'private';
+                $maxr = isset($r->max_responses) ? $r->max_responses : null;
+                $add[$f] = ($add[$f] ?? 0) + $this->held_seats($r->seats, $type, $maxr);
             }
 
             if ($add) {
