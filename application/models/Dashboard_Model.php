@@ -25,9 +25,14 @@ class Dashboard_Model extends CI_Model
         $booking_list = [];
         if ($this->db->table_exists($this->_booking)) {
             $has_confirmed = $this->db->field_exists('confirmed_count', $this->_booking);
+            $has_type = $this->db->field_exists('type', $this->_booking)
+                && $this->db->field_exists('max_responses', $this->_booking);
+            $seats_expr = $has_type
+                ? "COALESCE(SUM(CASE WHEN type = 'public' AND max_responses > 0 THEN seats * max_responses ELSE seats END), 0)"
+                : 'COALESCE(SUM(seats), 0)';
             $row = $this->db->query(
                 'SELECT COUNT(*) AS bookings,
-                        COALESCE(SUM(seats), 0) AS seats,
+                        ' . $seats_expr . ' AS seats,
                         ' . ($has_confirmed ? 'COALESCE(SUM(confirmed_count), 0)' : '0') . ' AS confirmed
                  FROM ' . $this->_booking . '
                  WHERE status = 0'
@@ -39,7 +44,7 @@ class Dashboard_Model extends CI_Model
             ];
 
             $rows = $this->db->query(
-                'SELECT floor, name, COALESCE(SUM(seats), 0) AS seats
+                'SELECT floor, name, ' . $seats_expr . ' AS seats
                  FROM ' . $this->_booking . '
                  WHERE status = 0
                  GROUP BY floor, name
