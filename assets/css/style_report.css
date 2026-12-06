@@ -54,10 +54,10 @@ table {
     table-layout: fixed;
     word-wrap: break-word;
     page-break-inside: avoid;
-    font-family: Calibri, Verdana, Arial, Helvetica, sans-serif;
-    /*font-size: 14px;*/
-    font-size: 12pt;
+    font-family: "Segoe UI", Calibri, Arial, Helvetica, sans-serif;
+    font-size: 11pt;
     border-collapse: collapse;
+    color: #1a1a1a;
 }
 
 .tablerep td {
@@ -66,10 +66,28 @@ table {
 
 .tablerep td,
 table th {
-    padding: 2px;
-    /* 'cellpadding' equivalent */
-    border-spacing: 2px;
-    /* 'cellspacing' equivalent */
+    padding: 4px 6px;
+    border-spacing: 0;
+    border-bottom: 1px solid #e2e6e2;
+    vertical-align: top;
+}
+
+/* Zebra halus — hanya sel body, header tetap hijau */
+.tablerep tr:nth-child(even) td:not(.headertd) {
+    background: #f4f7f4;
+}
+
+/* Kode pendaftaran — chip, bukan teks polos */
+.print-code {
+    display: inline-block;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 10pt;
+    background: #eef3ee;
+    color: #1f5c3a;
+    border: 1px solid #c5d4c8;
+    border-radius: 3px;
+    padding: 0 6px;
+    line-height: 1.4;
 }
 
 /*
@@ -112,8 +130,22 @@ table th {
 }
 
 .printjudul {
-    font-size: 30px;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 22px;
     font-weight: bold;
+    color: #6b1d1d;
+    margin: 0;
+    line-height: 1.25;
+    text-transform: uppercase;
+}
+
+.print-rule {
+    border: 0;
+    border-top: 2px solid #1f5c3a;
+    border-bottom: 1px solid #6b1d1d;
+    height: 3px;
+    background: transparent;
+    margin: 4px 0 10px;
 }
 
 .nomorbesar {
@@ -134,10 +166,14 @@ table th {
 }
 
 .headertd {
-    border-top: solid;
-    border-bottom: solid;
-    font-weight: bold;
-    border-width: 1px;
+    background: #1f5c3a;
+    color: #ffffff;
+    font-weight: 600;
+    border: none;
+    border-bottom: 3px solid #6b1d1d;
+    border-top: none;
+    padding: 6px;
+    letter-spacing: 0.02em;
 }
 
 .headertdBesar {

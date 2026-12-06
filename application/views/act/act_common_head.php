@@ -18,6 +18,7 @@
     $title = isset($title) ? $title : '';
     ?>
     <div class="printjudul"><?php echo $title; ?></div>
+    <hr class="print-rule" />
     <?php
     echo $table;
     ?>

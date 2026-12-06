@@ -986,18 +986,18 @@
                     var bmeta = [];
                     if (bid > 0) bmeta.push('Booking <b>#' + bid + '</b>');
                     if (bmeta.length) html += '<div class="tt-meta">' + bmeta.join(' · ') + '</div>';
-                    html += '<div class="tt-hint">Ditahan booking — kelola di mode Booking</div>';
+                    html += '<div class="tt-hint">Held by booking — manage in Booking mode</div>';
                 } else {
                     if (name) {
                         html += '<div class="tt-name">' + escapeHtml(nameWithAge(name, age)) + '</div>';
                     }
                     var meta = [];
-                    if (ref) meta.push('Kode <b>' + escapeHtml(ref) + '</b>');
+                    if (ref) meta.push('Code <b>' + escapeHtml(ref) + '</b>');
                     if (reg > 0) meta.push('Reg <b>#' + reg + '</b>');
                     if (meta.length) html += '<div class="tt-meta">' + meta.join(' · ') + '</div>';
-                    if (status === 'available') html += '<div class="tt-hint">Klik untuk memilih kursi</div>';
-                    else if (status === 'selected') html += '<div class="tt-hint">Klik lagi untuk batalkan pilihan</div>';
-                    else if (status === 'pending') html += '<div class="tt-hint">Occupied — attendee belum confirmed</div>';
+                    if (status === 'available') html += '<div class="tt-hint">Click to select seat</div>';
+                    else if (status === 'selected') html += '<div class="tt-hint">Click again to deselect</div>';
+                    else if (status === 'pending') html += '<div class="tt-hint">Occupied — attendee not confirmed yet</div>';
                     else if (status === 'confirmed') html += '<div class="tt-hint">Occupied — attendee confirmed</div>';
                 }
 

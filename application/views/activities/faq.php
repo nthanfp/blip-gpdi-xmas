@@ -13,7 +13,7 @@
             <div class="row mb-2">
                 <div class="col-12 d-flex justify-content-between align-items-center">
                     <div>
-                        <span class="text-muted font-italic">FAQ untuk section Pertanyaan Umum di landing page</span>
+                        <span class="text-muted font-italic">FAQ for the General Questions section on the landing page</span>
                     </div>
                     <div>
                         <button type="button" class="btn btn-sm btn-secondary" id="btnAdd">
@@ -123,7 +123,7 @@
                                         <label>Status</label>
                                         <div class="form-check">
                                             <input type="checkbox" name="suspended" id="suspended" class="form-check-input" value="1">
-                                            <label class="form-check-label" for="suspended">Sembunyikan dari landing</label>
+                                            <label class="form-check-label" for="suspended">Hide from landing</label>
                                         </div>
                                     </div>
                                 </div>

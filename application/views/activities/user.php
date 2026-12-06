@@ -683,7 +683,7 @@
 
                 Swal.fire({
                     title: 'Force Logout?',
-                    text: 'User "' + username + '" akan di-logout paksa. User harus login ulang.',
+                    text: 'User "' + username + '" will be force-logged out and must log in again.',
                     icon: 'warning',
                     showCancelButton: true,
                     confirmButtonColor: '#d33',

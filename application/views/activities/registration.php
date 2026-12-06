@@ -14,7 +14,7 @@
             <!-- Print (dropdown: pilih lantai) / Export + Set Quota -->
             <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap">
                 <div class="d-flex align-items-center flex-wrap">
-                    <div class="dropdown mr-2 mb-1" id="printFloorToggle" title="Print per lantai">
+                    <div class="dropdown mr-2 mb-1" id="printFloorToggle" title="Print per floor">
                         <button type="button" class="btn btn-sm btn-danger dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
                             <i class="fas fa-print"></i> Print
                         </button>
@@ -248,12 +248,12 @@
                         </div>
                         <div id="dlFields">
                             <div class="form-group mb-2">
-                                <label>Date <span class="text-muted">(tanggal)</span></label>
+                                <label>Date</label>
                                 <input type="date" class="form-control form-control-sm" id="dlDate" autocomplete="off">
                                 <small class="text-muted" id="dlDayName">Day name will appear here</small>
                             </div>
                             <div class="form-group mb-0">
-                                <label>Time <span class="text-muted">(jam, 24h)</span></label>
+                                <label>Time <span class="text-muted">(24h)</span></label>
                                 <input type="time" class="form-control form-control-sm" id="dlTime" value="23:59" autocomplete="off">
                             </div>
                         </div>
@@ -1410,11 +1410,11 @@
                 const time = $('#dlTime').val()
                 if (enabled === '1') {
                     if (!date) {
-                        Swal.fire('Warning', 'Pilih tanggal batas pendaftaran.', 'warning')
+                        Swal.fire('Warning', 'Select the registration deadline date.', 'warning')
                         return
                     }
                     if (!time) {
-                        Swal.fire('Warning', 'Pilih jam batas pendaftaran.', 'warning')
+                        Swal.fire('Warning', 'Select the registration deadline time.', 'warning')
                         return
                     }
                 }

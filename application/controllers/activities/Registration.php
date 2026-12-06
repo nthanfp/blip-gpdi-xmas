@@ -363,7 +363,27 @@ class Registration extends CI_Controller
         if ($ts === false) {
             return '-';
         }
-        return date('d M Y H:i', $ts);
+        $months = [1 => 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+        $m = (int) date('n', $ts);
+        return date('d', $ts) . ' ' . $months[$m] . ' ' . date('Y', $ts) . ' · ' . date('H:i', $ts);
+    }
+
+    private function print_code_cell($code_raw)
+    {
+        $code = trim((string) $code_raw);
+        if ($code === '') {
+            return '-';
+        }
+        return '<span class="print-code">' . htmlspecialchars($code, ENT_QUOTES, 'UTF-8') . '</span>';
+    }
+
+    private function print_name($value)
+    {
+        $name = trim((string) $value);
+        if ($name === '') {
+            return '-';
+        }
+        return htmlspecialchars(ucwords(strtolower($name)), ENT_QUOTES, 'UTF-8');
     }
 
     public function data_printhtml($filename = '', $ex = 0)
@@ -395,12 +415,11 @@ class Registration extends CI_Controller
 
         $no = 1;
         foreach ($rows as $row) {
-            $name = htmlspecialchars(strtoupper($row->name), ENT_QUOTES, 'UTF-8');
             $phone_raw = trim((string) $row->phone);
             $phone = htmlspecialchars($phone_raw !== '' ? $phone_raw : '-', ENT_QUOTES, 'UTF-8');
             $created_date = htmlspecialchars($this->format_registered_date($row->created_date), ENT_QUOTES, 'UTF-8');
-            $code_raw = trim((string) $row->ref_code);
-            $code = htmlspecialchars($code_raw !== '' ? $code_raw : '-', ENT_QUOTES, 'UTF-8');
+            $code = $this->print_code_cell($row->ref_code);
+            $name = $this->print_name($row->name);
 
             $table .= "
             <tr valign='top'>
@@ -492,12 +511,11 @@ class Registration extends CI_Controller
             $phone_raw = trim((string) $row->phone);
             $phone = htmlspecialchars($phone_raw !== '' ? $phone_raw : '-', ENT_QUOTES, 'UTF-8');
             $created_date = htmlspecialchars($this->format_registered_date($row->created_date), ENT_QUOTES, 'UTF-8');
-            $code_raw = trim((string) $row->ref_code);
-            $code = htmlspecialchars($code_raw !== '' ? $code_raw : '-', ENT_QUOTES, 'UTF-8');
+            $code = $this->print_code_cell($row->ref_code);
             $has_children = count($attendees) > 1;
 
             foreach ($attendees as $idx => $attendee) {
-                $name = htmlspecialchars(strtoupper((string) $attendee), ENT_QUOTES, 'UTF-8');
+                $name = $this->print_name($attendee);
 
                 /* Tanpa kolom No.; no HP hanya di parent/orang ke-1.
                    Parent yang punya anak: nama bold. Anak: nama indent maju, tanggal & kode tetap tiap baris. */
