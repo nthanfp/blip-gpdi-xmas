@@ -65,4 +65,22 @@ class Scan extends CI_Controller
             'data' => isset($result['data']) ? $result['data'] : null,
         ]);
     }
+
+    /* Aksi per attendee: confirm (Pending→Confirmed) / checkin (Confirmed→Checked-in) */
+    public function data_set_status()
+    {
+        if (!$this->guard_menu_access('update')) {
+            return;
+        }
+
+        $attendeeid = $this->input->post('attendeeid', true);
+        $action = $this->input->post('action', true);
+
+        if ($attendeeid === null || $attendeeid === '' || $action === null || $action === '') {
+            $this->respond(['success' => false, 'message' => 'Attendee and action are required']);
+            return;
+        }
+
+        $this->respond($this->Seating_Model->set_scan_status($attendeeid, $action));
+    }
 }

@@ -144,8 +144,10 @@
         <script>
             (function() {
                 var lookupUrl = <?php echo json_encode(site_url('activities/scan/data_lookup')); ?>;
+                var setStatusUrl = <?php echo json_encode(site_url('activities/scan/data_set_status')); ?>;
                 var csrfName = document.querySelector('meta[name="csrf-token-name"]').getAttribute('content');
                 var csrfValue = document.querySelector('meta[name="csrf-token-value"]').getAttribute('content');
+                var currentCode = '';
 
                 var manualForm = document.getElementById('manualForm');
                 var manualCode = document.getElementById('manualCode');
@@ -164,6 +166,7 @@
 
                 function statusLabel(s) {
                     s = String(s);
+                    if (s === '3') return { text: 'Checked-in', bg: 'bg-primary', fg: 'text-white' };
                     if (s === '1') return { text: 'Confirmed', bg: 'bg-success', fg: 'text-white' };
                     if (s === '2') return { text: 'Cancelled', bg: 'bg-danger', fg: 'text-white' };
                     return { text: 'Pending', bg: 'bg-warning', fg: 'text-dark' };
@@ -171,9 +174,17 @@
 
                 function attendeeStatus(s) {
                     s = String(s);
+                    if (s === '3') return { text: 'Checked-in', cls: 'badge-primary' };
                     if (s === '1') return { text: 'Confirmed', cls: 'badge-success' };
                     if (s === '2') return { text: 'Cancelled', cls: 'badge-danger' };
                     return { text: 'Pending', cls: 'badge-warning' };
+                }
+
+                function actionForStatus(s) {
+                    s = String(s);
+                    if (s === '0') return { action: 'confirm', label: 'Confirm', cls: 'btn-sm btn-outline-success' };
+                    if (s === '1') return { action: 'checkin', label: 'Check-in', cls: 'btn-sm btn-success' };
+                    return null;
                 }
 
                 function seatText(a) {
@@ -222,8 +233,19 @@
                     people.forEach(function(a, i) {
                         var as = attendeeStatus(a.status);
                         var seat = seatText(a);
+                        var act = actionForStatus(a.status);
                         var li = document.createElement('li');
                         li.className = 'scan-person mb-2 d-flex justify-content-between align-items-start';
+                        var right = '<span class="badge ' + as.cls + ' align-self-center">' + as.text + '</span>';
+                        if (act) {
+                            right =
+                                '<div class="text-right shrink-0">' +
+                                '<span class="badge ' + as.cls + ' d-block mb-1">' + as.text + '</span>' +
+                                '<button type="button" class="btn ' + act.cls + ' scan-act" ' +
+                                'data-attendee="' + Number(a.attendeeid || 0) + '" ' +
+                                'data-action="' + act.action + '">' + act.label + '</button>' +
+                                '</div>';
+                        }
                         li.innerHTML =
                             '<div class="pr-2">' +
                             '<div class="font-weight-semibold">' +
@@ -233,10 +255,54 @@
                             '<span class="badge ' + seat.cls + ' scan-seat mt-1">' +
                             escapeHtml(seat.label) + '</span>' +
                             '</div>' +
-                            '<span class="badge ' + as.cls + ' align-self-center">' + as.text + '</span>';
+                            right;
                         list.appendChild(li);
                     });
                 }
+
+                function setAttendeeStatus(attendeeid, action, btn) {
+                    if (!attendeeid || !action) return;
+                    if (btn) {
+                        btn.disabled = true;
+                        btn.textContent = '…';
+                    }
+                    var body = new URLSearchParams();
+                    body.set('attendeeid', String(attendeeid));
+                    body.set('action', action);
+                    body.set(csrfName, csrfValue);
+
+                    fetch(setStatusUrl, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                            body: body.toString(),
+                            credentials: 'same-origin'
+                        })
+                        .then(function(r) { return r.json(); })
+                        .then(function(j) {
+                            if (j && j.success) {
+                                if (currentCode) lookup(currentCode, false);
+                            } else {
+                                if (btn) {
+                                    btn.disabled = false;
+                                    btn.textContent = action === 'confirm' ? 'Confirm' : 'Check-in';
+                                }
+                                alert((j && j.message) || 'Failed to update status.');
+                            }
+                        })
+                        .catch(function() {
+                            if (btn) {
+                                btn.disabled = false;
+                                btn.textContent = action === 'confirm' ? 'Confirm' : 'Check-in';
+                            }
+                            alert('Failed to reach server.');
+                        });
+                }
+
+                document.getElementById('resultList').addEventListener('click', function(e) {
+                    var btn = e.target.closest('.scan-act');
+                    if (!btn) return;
+                    setAttendeeStatus(btn.getAttribute('data-attendee'), btn.getAttribute('data-action'), btn);
+                });
 
                 function escapeHtml(s) {
                     return String(s)
@@ -263,6 +329,7 @@
                         showEmpty('Invalid code.');
                         return;
                     }
+                    currentCode = code;
                     if (looking) return;
                     looking = true;
                     if (fromScan) {

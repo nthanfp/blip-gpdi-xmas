@@ -381,6 +381,54 @@ class Seating_Model extends CI_Model
         return ['success' => true, 'message' => 'OK', 'data' => $reg];
     }
 
+    /* Aksi scan hari-H: confirm (0→1) / checkin (1→3). Status 3 = Checked-in. */
+    public function set_scan_status($attendeeid, $action)
+    {
+        $attendeeid = (int) $attendeeid;
+        if ($attendeeid <= 0) {
+            return ['success' => false, 'message' => 'Attendee is required'];
+        }
+
+        $map = [
+            'confirm' => ['from' => 0, 'to' => 1],
+            'checkin' => ['from' => 1, 'to' => 3],
+        ];
+        $action = (string) $action;
+        if (!isset($map[$action])) {
+            return ['success' => false, 'message' => 'Invalid action'];
+        }
+
+        $row = $this->db->query(
+            "SELECT attendeeid, status FROM {$this->_attendee} WHERE attendeeid = ? LIMIT 1",
+            [$attendeeid]
+        )->row_array();
+
+        if (!$row) {
+            return ['success' => false, 'message' => 'Attendee not found'];
+        }
+
+        $current = (int) $row['status'];
+        $from = $map[$action]['from'];
+        $to = $map[$action]['to'];
+
+        if ($current === $to) {
+            return ['success' => true, 'message' => 'Already updated', 'status' => $to, 'noop' => true];
+        }
+        if ($current !== $from) {
+            return ['success' => false, 'message' => 'Status transition not allowed from ' . $current . ' via ' . $action];
+        }
+
+        $this->db->where('attendeeid', $attendeeid)
+            ->where('status', $from)
+            ->update($this->_attendee, ['status' => $to]);
+
+        if ($this->db->affected_rows() < 1 && $this->db->error()['code'] !== 0) {
+            return ['success' => false, 'message' => 'Failed to update status'];
+        }
+
+        return ['success' => true, 'message' => 'OK', 'status' => $to];
+    }
+
     private function extract_ref_code($raw)
     {
         if (preg_match('#/p/([A-Za-z0-9]{4,12})#i', $raw, $m)) {
