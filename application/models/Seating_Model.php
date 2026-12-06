@@ -338,6 +338,64 @@ class Seating_Model extends CI_Model
         return ['success' => true, 'message' => 'OK', 'data' => $reg];
     }
 
+    /* Lookup untuk scan check-in hari-H: terima ref_code mentah / URL /p/{code} */
+    public function lookup_scan($raw)
+    {
+        $raw = trim((string) $raw);
+        if ($raw === '') {
+            return ['success' => false, 'message' => 'Code is required'];
+        }
+
+        $code = $this->extract_ref_code($raw);
+        if ($code === '') {
+            return ['success' => false, 'message' => 'Invalid code format'];
+        }
+
+        $reg = $this->db->query(
+            "SELECT r.registrationid, r.ref_code, r.phone, r.floor, r.status, r.created_date,
+                    f.name AS floor_name
+             FROM {$this->_registration} r
+             LEFT JOIN set_xmas_floor f ON f.floor = r.floor
+             WHERE UPPER(r.ref_code) = UPPER(?)
+             LIMIT 1",
+            [$code]
+        )->row_array();
+
+        if (!$reg) {
+            return ['success' => false, 'message' => 'Registration not found for code ' . $code];
+        }
+
+        $attendees = $this->db->query(
+            "SELECT a.attendeeid, a.name, a.age, a.status, a.is_primary,
+                    s.seat_number, sr.label AS row_label, sf.name AS seat_floor_name
+             FROM {$this->_attendee} a
+             LEFT JOIN {$this->_seat} s ON s.attendeeid = a.attendeeid
+             LEFT JOIN act_seating_row sr ON sr.id = s.row_id
+             LEFT JOIN act_seating_floor sf ON sf.id = s.floor_id
+             WHERE a.registrationid = ?
+             ORDER BY a.is_primary DESC, a.attendeeid ASC",
+            [(int) $reg['registrationid']]
+        )->result_array();
+
+        $reg['attendees'] = $attendees;
+        return ['success' => true, 'message' => 'OK', 'data' => $reg];
+    }
+
+    private function extract_ref_code($raw)
+    {
+        if (preg_match('#/p/([A-Za-z0-9]{4,12})#i', $raw, $m)) {
+            return strtoupper($m[1]);
+        }
+        if (preg_match('/\b([A-Z0-9]{5})\b/i', $raw, $m)) {
+            return strtoupper($m[1]);
+        }
+        $t = strtoupper(preg_replace('/[^A-Z0-9]/i', '', $raw));
+        if (strlen($t) >= 4 && strlen($t) <= 12) {
+            return $t;
+        }
+        return '';
+    }
+
     public function assign_seats($registrationid, $attendee_ids, $seat_numbers, $floor_id, $admin_id = null)
     {
         $registrationid = (int) $registrationid;
