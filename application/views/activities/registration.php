@@ -29,8 +29,11 @@
                         </button>
                     </div>
                 </div>
-                <div class="mb-1">
-                    <button type="button" class="btn btn-sm btn-secondary" data-toggle="modal" data-target="#modalKuota">
+                <div class="mb-1 d-flex flex-wrap">
+                    <button type="button" class="btn btn-sm btn-outline-secondary mr-2 mb-1" data-toggle="modal" data-target="#modalDeadline" id="btnOpenDeadline">
+                        <i class="fas fa-clock mr-1"></i> Set Deadline
+                    </button>
+                    <button type="button" class="btn btn-sm btn-secondary mb-1" data-toggle="modal" data-target="#modalKuota">
                         <i class="fas fa-sliders-h mr-1"></i> Set Quota
                     </button>
                 </div>
@@ -228,6 +231,44 @@
             </div>
         </div>
 
+        <!-- Modal Set Deadline pendaftaran -->
+        <div class="modal fade" id="modalDeadline" tabindex="-1" role="dialog" aria-hidden="true">
+            <div class="modal-dialog">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title"><i class="fas fa-clock mr-1"></i> Registration Deadline</h5>
+                        <button type="button" class="close" data-dismiss="modal">
+                            <span>&times;</span>
+                        </button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="custom-control custom-switch mb-3">
+                            <input type="checkbox" class="custom-control-input" id="dlEnabled">
+                            <label class="custom-control-label font-weight-bold" for="dlEnabled">Enable deadline</label>
+                        </div>
+                        <div id="dlFields">
+                            <div class="form-group mb-2">
+                                <label>Date <span class="text-muted">(tanggal)</span></label>
+                                <input type="date" class="form-control form-control-sm" id="dlDate" autocomplete="off">
+                                <small class="text-muted" id="dlDayName">Day name will appear here</small>
+                            </div>
+                            <div class="form-group mb-0">
+                                <label>Time <span class="text-muted">(jam, 24h)</span></label>
+                                <input type="time" class="form-control form-control-sm" id="dlTime" value="23:59" autocomplete="off">
+                            </div>
+                        </div>
+                        <div class="alert alert-info py-2 px-3 mb-0 mt-3 d-none" id="dlStatusInfo"></div>
+                    </div>
+                    <div class="modal-footer py-2">
+                        <button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal">Close</button>
+                        <button type="button" class="btn btn-primary btn-sm" id="btnSaveDeadline">
+                            <i class="fas fa-save mr-1"></i> Save Deadline
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- Modal Confirm/Cancel (pick attendees) -->
         <div class="modal fade" id="modalStatus" tabindex="-1" role="dialog" aria-hidden="true">
             <div class="modal-dialog">
@@ -398,7 +439,8 @@
                 delete: '<?= site_url("activities/registration/data_delete") ?>',
                 deleteAttendee: '<?= site_url("activities/registration/data_delete_attendee") ?>',
                 merge: '<?= site_url("activities/registration/data_merge") ?>',
-                capacity: '<?= site_url("activities/registration/data_capacity") ?>'
+                capacity: '<?= site_url("activities/registration/data_capacity") ?>',
+                deadline: '<?= site_url("activities/registration/data_deadline") ?>'
             }
 
             const state = {
@@ -1306,6 +1348,103 @@
                             Swal.fire('Success', response.message || 'Quota saved', 'success')
                             $('#modalKuota').modal('hide')
                             loadStats()
+                        },
+                        complete: function () {
+                            $.LoadingOverlay('hide');
+                        },
+                        error: function (xhr) {
+                            console.error(xhr.responseText);
+                            Swal.fire('Error', 'Server error (' + xhr.status + ')', 'error')
+                        }
+                    })
+                })
+            })
+
+            /* ── Registration Deadline (tanggal + jam + hari) ── */
+            const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+            const updateDlDayName = () => {
+                const v = $('#dlDate').val()
+                if (!v) {
+                    $('#dlDayName').text('Day name will appear here')
+                    return
+                }
+                const d = new Date(v + 'T00:00:00')
+                if (isNaN(d)) {
+                    $('#dlDayName').text('Invalid date')
+                    return
+                }
+                $('#dlDayName').text('Day: ' + dayNames[d.getDay()])
+            }
+            const toggleDlFields = () => {
+                $('#dlFields').toggleClass('d-none', !$('#dlEnabled').is(':checked'))
+            }
+            const fillDeadlineForm = (data) => {
+                data = data || {}
+                $('#dlEnabled').prop('checked', !!data.enabled)
+                $('#dlDate').val(data.date || '')
+                $('#dlTime').val(data.time || '23:59')
+                updateDlDayName()
+                toggleDlFields()
+                if (data.enabled && data.label) {
+                    $('#dlStatusInfo').removeClass('d-none').text(data.label + (data.closed ? ' — CLOSED' : ''))
+                } else {
+                    $('#dlStatusInfo').addClass('d-none').text('')
+                }
+            }
+            const loadDeadline = () => {
+                $.ajax({
+                    url: endpoints.deadline,
+                    type: 'GET',
+                    dataType: 'json',
+                    success: function (res) {
+                        if (res && res.success) fillDeadlineForm(res.data)
+                    }
+                })
+            }
+            $('#btnOpenDeadline').on('click', loadDeadline)
+            $('#dlEnabled').on('change', toggleDlFields)
+            $('#dlDate').on('change', updateDlDayName)
+            $('#btnSaveDeadline').on('click', function () {
+                const enabled = $('#dlEnabled').is(':checked') ? '1' : '0'
+                const date = $('#dlDate').val()
+                const time = $('#dlTime').val()
+                if (enabled === '1') {
+                    if (!date) {
+                        Swal.fire('Warning', 'Pilih tanggal batas pendaftaran.', 'warning')
+                        return
+                    }
+                    if (!time) {
+                        Swal.fire('Warning', 'Pilih jam batas pendaftaran.', 'warning')
+                        return
+                    }
+                }
+                const day = date ? dayNames[new Date(date + 'T00:00:00').getDay()] : ''
+                Swal.fire({
+                    title: 'Save registration deadline?',
+                    text: enabled === '1'
+                        ? `${day}, ${date} ${time}`
+                        : 'Deadline will be disabled (no time limit).',
+                    icon: 'question',
+                    showCancelButton: true,
+                    confirmButtonText: 'Yes, save'
+                }).then(function (res) {
+                    if (!res.isConfirmed) return
+                    $.ajax({
+                        url: endpoints.deadline,
+                        type: 'POST',
+                        dataType: 'json',
+                        data: { enabled: enabled, date: date, time: time },
+                        beforeSend: function () {
+                            $.LoadingOverlay('show', { background: 'rgba(0, 0, 0, 0.25)' });
+                        },
+                        success: function (response) {
+                            if (!response.success) {
+                                Swal.fire('Error', response.message || 'Failed to save deadline', 'error')
+                                return
+                            }
+                            Swal.fire('Success', response.message || 'Deadline saved', 'success')
+                            $('#modalDeadline').modal('hide')
+                            fillDeadlineForm(response.data)
                         },
                         complete: function () {
                             $.LoadingOverlay('hide');

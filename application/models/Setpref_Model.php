@@ -181,6 +181,44 @@ class Setpref_Model extends CI_Model
         return $row ? $row->pref_value : null;
     }
 
+    /* Insert atau update 1 pref berdasar pref_name */
+    public function set_pref($pref_name, $pref_value, $pref_label = null)
+    {
+        $pref_name = trim((string) $pref_name);
+        if ($pref_name === '') {
+            return ['success' => false, 'message' => 'Preference name is required'];
+        }
+
+        $existing = $this->db->where('pref_name', $pref_name)->get($this->_table)->row();
+        if ($existing) {
+            $this->db->where('set_prefid', $existing->set_prefid);
+            $ok = $this->db->update($this->_table, ['pref_value' => (string) $pref_value]);
+            return [
+                'success' => (bool) $ok,
+                'message' => $ok ? 'Preference updated' : 'Failed to update preference'
+            ];
+        }
+
+        $set_prefid = $this->Global_Model->get_autoid_seq('set_pref');
+        if ($set_prefid === null) {
+            return ['success' => false, 'message' => 'Failed to generate preference ID'];
+        }
+
+        $ok = $this->db->insert($this->_table, [
+            'set_prefid' => $set_prefid,
+            'pref_name' => $pref_name,
+            'pref_label' => $pref_label !== null ? $pref_label : $pref_name,
+            'pref_value' => (string) $pref_value,
+            'created_by' => (string) ($this->current_user_id() ?: 'system'),
+            'created_date' => date('Y-m-d H:i:s')
+        ]);
+
+        return [
+            'success' => (bool) $ok,
+            'message' => $ok ? 'Preference created' : 'Failed to create preference'
+        ];
+    }
+
     public function data_delete($id)
     {
         $item = $this->db->get_where($this->_table, ['set_prefid' => (int) $id])->row();

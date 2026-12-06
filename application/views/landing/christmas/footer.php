@@ -1,5 +1,5 @@
 <!-- Footer -->
-<footer class="relative bg-red-950 text-white py-12 px-5 sm:px-8 overflow-hidden">
+<footer class="relative bg-red-950 text-white pt-12 pb-40 px-5 sm:px-8 sm:pb-12 overflow-hidden">
     <!-- Warm gradient close -->
     <div class="absolute inset-0 bg-gradient-to-b from-red-950 via-red-900/40 to-red-950"></div>
     <!-- Radial gold glow -->

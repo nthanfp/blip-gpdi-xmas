@@ -37,6 +37,15 @@
         <!-- Form wrapper (for toggle) -->
         <div id="reg-form-wrap">
 
+            <!-- Deadline closed banner -->
+            <div id="reg-deadline-banner" class="hidden items-center gap-3 mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-left">
+                <i class="fas fa-clock text-amber-600"></i>
+                <div>
+                    <p class="text-sm font-semibold text-amber-800" id="reg-deadline-text">Pendaftaran sudah ditutup.</p>
+                    <p class="text-xs text-amber-600 mt-0.5">Terima kasih atas partisipasi Anda.</p>
+                </div>
+            </div>
+
             <!-- Form card -->
             <div id="reg-form-card" class="bg-white rounded-2xl border border-stone-100 shadow-sm p-6 sm:p-8 space-y-5 relative" data-aos="fade-up" data-aos-delay="120">
 
@@ -248,6 +257,53 @@
         cursor: not-allowed;
     }
 
+    /* Lantai penuh: abu + arsiran diagonal */
+    label.floor-full {
+        opacity: 1 !important;
+        cursor: not-allowed !important;
+        pointer-events: none !important;
+        border-color: #d6d3d1 !important;
+        background-color: #e7e5e4 !important;
+        background-image: repeating-linear-gradient(
+            -45deg,
+            transparent,
+            transparent 6px,
+            rgba(120, 113, 108, 0.18) 6px,
+            rgba(120, 113, 108, 0.18) 8px
+        ) !important;
+        box-shadow: none !important;
+        ring: 0 !important;
+    }
+    label.floor-full .text-stone-800,
+    label.floor-full .text-stone-500 {
+        color: #a8a29e !important;
+    }
+    label.floor-full .text-gold-600 {
+        color: #a8a29e !important;
+    }
+    label.floor-full::after {
+        content: "PENUH";
+        display: block;
+        margin-top: 6px;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        color: #78716c;
+    }
+
+    /* Submit disabled (bukan loading) */
+    #reg-submit:disabled:not([data-loading="1"]) {
+        background-color: #d6d3d1 !important;
+        color: #78716c !important;
+        cursor: not-allowed !important;
+        box-shadow: none !important;
+        transform: none !important;
+    }
+    #reg-submit:disabled:not([data-loading="1"]):hover {
+        background-color: #d6d3d1 !important;
+        box-shadow: none !important;
+    }
+
     /* Attendee row remove button */
     .attendee-remove {
         color: #9ca3af;
@@ -274,6 +330,9 @@
     var endpointSeats = '<?php echo site_url('landing/registration_seats'); ?>';
     var endpointSubmit = '<?php echo site_url('landing/registration_submit'); ?>';
     var endpointSuccess = '<?php echo site_url('p/'); ?>';
+    var floorRemaining = { 1: null, 2: null };
+    var deadlineClosed = false;
+    var deadlineLabel = '';
 
     /* Loading overlay global (jquery-loading-overlay) — background gelap senada tema merah */
     function showLoading() {
@@ -290,20 +349,86 @@
         }
     }
 
-    /* Muat sisa kursi real-time */
+    /* Muat sisa kursi real-time + blokir lantai yang penuh + status deadline */
+    function applyDeadlineClosed() {
+        var banner = document.getElementById('reg-deadline-banner');
+        if (deadlineClosed) {
+            if (banner) {
+                banner.classList.remove('hidden');
+                banner.classList.add('flex');
+                var txt = document.getElementById('reg-deadline-text');
+                if (txt) {
+                    txt.textContent = deadlineLabel || 'Pendaftaran sudah ditutup.';
+                }
+            }
+            setInputsDisabled(true);
+            addAttBtn.disabled = true;
+            addAttBtn.classList.add('opacity-40', 'pointer-events-none');
+        }
+        updateSubmitState();
+    }
+
     function loadSeats() {
         fetch(endpointSeats, { credentials: 'same-origin' })
             .then(function (r) { return r.json(); })
             .then(function (res) {
-                if (!res.success || !res.data || !res.data.floors) return;
+                if (!res.success || !res.data) return;
+                if (res.data.deadline) {
+                    deadlineClosed = !!res.data.deadline.closed;
+                    deadlineLabel = res.data.deadline.label || '';
+                    applyDeadlineClosed();
+                }
+                if (!res.data.floors) return;
                 res.data.floors.forEach(function (f) {
+                    var rem = Number(f.remaining) || 0;
+                    floorRemaining[f.floor] = rem;
                     var el = document.getElementById('seat-l' + f.floor);
-                    if (el) el.textContent = f.remaining;
+                    if (el) el.textContent = rem;
+                    var radio = document.getElementById('reg-floor-' + f.floor);
+                    var label = radio ? document.querySelector('label[for="reg-floor-' + f.floor + '"]') : null;
+                    if (radio) {
+                        var full = rem <= 0 || deadlineClosed;
+                        radio.disabled = full;
+                        if (label) {
+                            label.classList.toggle('floor-full', full);
+                        }
+                        if (full && radio.checked) radio.checked = false;
+                    }
                 });
+                updateSubmitState();
             })
             .catch(function () { /* diamkan: angka tetap '-' */ });
     }
     loadSeats();
+
+    function selectedFloor() {
+        var r = document.querySelector('input[name="reg-floor"]:checked');
+        return r ? Number(r.value) : null;
+    }
+
+    function updateSubmitState() {
+        if (btn.dataset.loading === '1') return;
+        if (deadlineClosed) {
+            btn.disabled = true;
+            var bt = document.getElementById('reg-btn-text');
+            if (bt) bt.textContent = 'Pendaftaran Ditutup';
+            return;
+        }
+        var floor = selectedFloor();
+        var f1 = floorRemaining[1];
+        var f2 = floorRemaining[2];
+        var known = function (v) { return v !== null && v !== undefined; };
+        var bothFull = known(f1) && known(f2) && f1 <= 0 && f2 <= 0;
+        var rem = floor !== null ? floorRemaining[floor] : null;
+        var full = bothFull || (known(rem) && rem <= 0);
+        btn.disabled = full;
+        var btnTextEl = document.getElementById('reg-btn-text');
+        if (btnTextEl) btnTextEl.textContent = full ? 'Kursi Penuh' : 'Daftar Sekarang';
+    }
+
+    function floorFullMsg(floor) {
+        return 'Lantai ' + floor + ' sudah penuh. Pilih lantai lain.';
+    }
 
     function getFields() {
         return document.querySelectorAll('.reg-field');
@@ -333,8 +458,26 @@
         getFields().forEach(function (f) { f.disabled = state; });
     }
 
-    /* Add attendee row */
+    /* Add attendee row — dibatasi sisa kursi lantai terpilih */
     addAttBtn.addEventListener('click', function () {
+        if (deadlineClosed) {
+            errMsg.textContent = deadlineLabel || 'Pendaftaran sudah ditutup.';
+            errBox.classList.remove('hidden');
+            return;
+        }
+        var floor = selectedFloor();
+        if (floor !== null && floorRemaining[floor] !== null && floorRemaining[floor] !== undefined) {
+            var maxPeople = floorRemaining[floor];
+            var current = attendeesWrap.querySelectorAll('.attendee-row').length;
+            if (current >= maxPeople) {
+                errMsg.textContent = maxPeople <= 0
+                    ? floorFullMsg(floor)
+                    : 'Jumlah jemaat sudah mencapai sisa kursi Lantai ' + floor + ' (' + maxPeople + ').';
+                errBox.classList.remove('hidden');
+                return;
+            }
+        }
+
         var row = document.createElement('div');
         row.className = 'attendee-row flex gap-2 items-end';
         row.innerHTML =
@@ -368,6 +511,18 @@
     document.querySelectorAll('input[name="reg-floor"]').forEach(function (r) {
         r.addEventListener('change', function () {
             document.getElementById('reg-floor-err').classList.add('hidden');
+            updateSubmitState();
+
+            /* Potong baris peserta jika melebihi sisa kursi lantai */
+            var floor = selectedFloor();
+            if (floor !== null && floorRemaining[floor] !== null && floorRemaining[floor] !== undefined) {
+                var maxPeople = floorRemaining[floor];
+                var rows = attendeesWrap.querySelectorAll('.attendee-row');
+                while (rows.length > maxPeople) {
+                    rows[rows.length - 1].remove();
+                    rows = attendeesWrap.querySelectorAll('.attendee-row');
+                }
+            }
         });
     });
 
@@ -400,10 +555,11 @@
             '</div>';
         btnText.classList.remove('hidden');
         btnLoad.classList.add('hidden');
-        btn.disabled = false;
+        btn.dataset.loading = '0';
         hideLoading();
         setInputsDisabled(false);
         clearErrors();
+        updateSubmitState();
 
         /* Reset pilihan lantai */
         var checkedFloor = document.querySelector('input[name="reg-floor"]:checked');
@@ -413,6 +569,11 @@
 
     /* Submit */
     btn.addEventListener('click', function () {
+        if (deadlineClosed) {
+            errMsg.textContent = deadlineLabel || 'Pendaftaran sudah ditutup.';
+            errBox.classList.remove('hidden');
+            return;
+        }
         var phone = document.getElementById('reg-phone').value.trim();
         var attNames = document.querySelectorAll('.reg-att-name');
         var attAges = document.querySelectorAll('.reg-att-age');
@@ -432,10 +593,18 @@
         var floorErr = document.getElementById('reg-floor-err');
         var floor = document.querySelector('input[name="reg-floor"]:checked');
         if (!floor) {
+            floorErr.textContent = 'Silakan pilih lantai terlebih dahulu.';
             floorErr.classList.remove('hidden');
             hasError = true;
         } else {
-            floorErr.classList.add('hidden');
+            var fl = Number(floor.value);
+            if (floorRemaining[fl] !== null && floorRemaining[fl] !== undefined && floorRemaining[fl] <= 0) {
+                floorErr.textContent = floorFullMsg(fl);
+                floorErr.classList.remove('hidden');
+                hasError = true;
+            } else {
+                floorErr.classList.add('hidden');
+            }
         }
 
         /* Validate attendees */
@@ -443,6 +612,16 @@
             errMsg.textContent = 'Minimal harus ada 1 jemaat.';
             errBox.classList.remove('hidden');
             hasError = true;
+        } else if (floor) {
+            var fln = Number(floor.value);
+            var remFl = floorRemaining[fln];
+            if (remFl !== null && remFl !== undefined && attNames.length > remFl) {
+                errMsg.textContent = remFl <= 0
+                    ? floorFullMsg(fln)
+                    : 'Jumlah jemaat (' + attNames.length + ') melebihi sisa kursi Lantai ' + fln + ' (' + remFl + ').';
+                errBox.classList.remove('hidden');
+                hasError = true;
+            }
         }
 
         for (var i = 0; i < attNames.length; i++) {
@@ -473,6 +652,7 @@
         var attAges = document.querySelectorAll('.reg-att-age');
 
         /* Loading state */
+        btn.dataset.loading = '1';
         btnText.classList.add('hidden');
         btnLoad.classList.remove('hidden');
         btn.disabled = true;
@@ -499,11 +679,12 @@
         });
 
         function restoreUI() {
+            btn.dataset.loading = '0';
             btnText.classList.remove('hidden');
             btnLoad.classList.add('hidden');
-            btn.disabled = false;
             hideLoading();
             setInputsDisabled(false);
+            updateSubmitState();
         }
 
         fetch(endpointSubmit, {

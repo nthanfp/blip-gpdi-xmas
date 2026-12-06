@@ -217,6 +217,24 @@ class Registration extends CI_Controller
         $this->respond($this->Registration_Model->data_update_capacity($cap1, $cap2));
     }
 
+    /* Batas waktu pendaftaran (tanggal + jam) */
+    public function data_deadline()
+    {
+        if (!$this->guard_menu_access($this->_menuid, 'update')) {
+            return;
+        }
+
+        if ($this->input->method(true) === 'POST') {
+            $enabled = $this->input->post('enabled', true);
+            $date = $this->input->post('date', true);
+            $time = $this->input->post('time', true);
+            $this->respond($this->Registration_Model->data_save_deadline($enabled, $date, $time));
+            return;
+        }
+
+        $this->respond($this->Registration_Model->data_get_deadline());
+    }
+
     private function print_params()
     {
         $search = $this->input->get('search', true);

@@ -652,8 +652,112 @@ class Registration_Model extends CI_Model
                     'confirmed' => (int) $totals->total_confirmed,
                     'cancelled' => (int) $totals->total_cancelled,
                     'people' => (int) $total_people->total_people
-                ]
+                ],
+                'deadline' => $this->registration_deadline_status()
             ]
+        ];
+    }
+
+    /* ── Batas waktu pendaftaran (set_pref) ── */
+    const PREF_DL_ENABLED = 'registration_deadline_enabled';
+    const PREF_DL_DATE = 'registration_deadline_date';
+    const PREF_DL_TIME = 'registration_deadline_time';
+
+    private function day_name_id($date)
+    {
+        $ts = strtotime($date);
+        if ($ts === false) {
+            return '';
+        }
+        $days = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+        return $days[(int) date('w', $ts)];
+    }
+
+    public function registration_deadline_status()
+    {
+        $this->load->model('Setpref_Model');
+        $enabled = $this->Setpref_Model->get_pref(self::PREF_DL_ENABLED) === '1';
+        $date = (string) $this->Setpref_Model->get_pref(self::PREF_DL_DATE);
+        $time = (string) $this->Setpref_Model->get_pref(self::PREF_DL_TIME);
+        if ($time === '') {
+            $time = '23:59';
+        }
+
+        $closed = false;
+        $deadline_at = null;
+        if ($enabled && preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+            $deadline_at = $date . ' ' . $time . ':59';
+            $closed = time() > strtotime($deadline_at);
+        } else {
+            $enabled = false;
+        }
+
+        return [
+            'enabled' => $enabled,
+            'date' => $enabled ? $date : '',
+            'time' => $enabled ? $time : '',
+            'day' => $enabled ? $this->day_name_id($date) : '',
+            'deadline_at' => $deadline_at,
+            'closed' => $closed,
+            'label' => $enabled
+                ? ($closed
+                    ? 'Pendaftaran ditutup — batas ' . $this->day_name_id($date) . ', ' . date('d M Y H:i', strtotime($deadline_at))
+                    : 'Batas pendaftaran: ' . $this->day_name_id($date) . ', ' . date('d M Y H:i', strtotime($deadline_at)))
+                : ''
+        ];
+    }
+
+    public function data_get_deadline()
+    {
+        $status = $this->registration_deadline_status();
+        return ['success' => true, 'message' => 'OK', 'data' => $status];
+    }
+
+    public function data_save_deadline($enabled, $date, $time)
+    {
+        $this->load->model('Setpref_Model');
+
+        $enabled = ($enabled === true || $enabled === 1 || $enabled === '1') ? '1' : '0';
+        $date = trim((string) $date);
+        $time = trim((string) $time);
+
+        if ($enabled === '1') {
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+                return ['success' => false, 'message' => 'Tanggal batas tidak valid.'];
+            }
+            $ts = strtotime($date);
+            if ($ts === false || date('Y-m-d', $ts) !== $date) {
+                return ['success' => false, 'message' => 'Tanggal batas tidak valid.'];
+            }
+            if (!preg_match('/^\d{2}:\d{2}$/', $time)) {
+                return ['success' => false, 'message' => 'Jam batas tidak valid (format HH:MM).'];
+            }
+            list($hh, $mm) = explode(':', $time);
+            if ((int) $hh > 23 || (int) $mm > 59) {
+                return ['success' => false, 'message' => 'Jam batas tidak valid.'];
+            }
+        }
+
+        $r1 = $this->Setpref_Model->set_pref(self::PREF_DL_ENABLED, $enabled, 'Registration Deadline Enabled');
+        if (!$r1['success']) {
+            return $r1;
+        }
+        $r2 = $this->Setpref_Model->set_pref(self::PREF_DL_DATE, $enabled === '1' ? $date : '', 'Registration Deadline Date');
+        if (!$r2['success']) {
+            return $r2;
+        }
+        $r3 = $this->Setpref_Model->set_pref(self::PREF_DL_TIME, $enabled === '1' ? $time : '', 'Registration Deadline Time');
+        if (!$r3['success']) {
+            return $r3;
+        }
+
+        $status = $this->registration_deadline_status();
+        return [
+            'success' => true,
+            'message' => $enabled === '1'
+                ? ('Batas pendaftaran disimpan: ' . $status['label'])
+                : 'Batas waktu pendaftaran dinonaktifkan.',
+            'data' => $status
         ];
     }
 

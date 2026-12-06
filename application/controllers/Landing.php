@@ -121,6 +121,16 @@ class Landing extends CI_Controller
     /* Submit pendaftaran (publik) */
     public function registration_submit()
     {
+        /* Tolak bila batas waktu pendaftaran sudah lewat */
+        $dl = $this->Registration_Model->registration_deadline_status();
+        if (!empty($dl['closed'])) {
+            $this->respond([
+                'success' => false,
+                'message' => 'Pendaftaran sudah ditutup.' . (!empty($dl['label']) ? ' ' . $dl['label'] : '')
+            ]);
+            return;
+        }
+
         $phone = trim((string) $this->input->post('phone', true));
         $floor = (int) $this->input->post('floor', true);
         $attendees = $this->input->post('attendees', true);
@@ -212,15 +222,13 @@ class Landing extends CI_Controller
             [$floor]
         )->row()->people;
 
-        /* Kursi yang ditahan booking aktif mengurangi sisa kuota */
+        /* Kursi yang ditahan booking aktif mengurangi sisa kuota.
+           Public booking held = seats × max_responses (sama dengan booked_by_floor). */
         $booked = 0;
         if ($this->db->table_exists('act_xmas_booking')) {
-            $booked = (int) $this->db->query(
-                'SELECT COALESCE(SUM(seats), 0) AS seats
-                 FROM act_xmas_booking
-                 WHERE floor = ? AND status = 0',
-                [$floor]
-            )->row()->seats;
+            $this->load->model('Booking_Model');
+            $bookedMap = $this->Booking_Model->booked_by_floor();
+            $booked = isset($bookedMap[$floor]) ? (int) $bookedMap[$floor] : 0;
         }
 
         $remaining = max(0, (int) $floor_row->capacity - (int) $registered - $booked);

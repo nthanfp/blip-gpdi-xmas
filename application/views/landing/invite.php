@@ -7,7 +7,7 @@
 
 <body class="bg-red-950 text-stone-200 antialiased">
 
-    <!-- ═══ Snowfall (pure CSS, halus & subtle) ═══ -->
+    <!-- ═══ Snowfall (pure CSS, halus & subtle OK) ═══ -->
     <div class="xmas-snow" aria-hidden="true">
         <span style="left:4%;  width:4px; height:4px; background:rgba(245,237,214,.8);  animation-duration:12s; animation-delay:-2s;  --drift:25px;"></span>
         <span style="left:11%; width:3px; height:3px; background:rgba(212,175,55,.75); animation-duration:16s; animation-delay:-8s;  --drift:-30px;"></span>
