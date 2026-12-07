@@ -12,11 +12,38 @@ class Registration extends CI_Controller
         $this->load->model('Auth_Model');
         $this->load->model('Setmenu_Model');
         $this->load->model('Registration_Model');
+        $this->load->model('LogAdmin_Model');
 
         if (!$this->Auth_Model->current_user()) {
             redirect(site_url('activities/authentication/login'));
             exit;
         }
+    }
+
+    private function log_activity($action, $description = '')
+    {
+        $current_user = $this->Auth_Model->current_user();
+
+        if (!$current_user) {
+            return false;
+        }
+
+        $description = trim((string) $description);
+        if (strlen($description) > 200) {
+            $description = substr($description, 0, 197) . '...';
+        }
+
+        $result = $this->LogAdmin_Model->data_new([
+            'mst_adminid' => $current_user->mst_adminid,
+            'set_menuid' => $this->_menuid,
+            'action' => strtoupper(trim((string) $action)),
+            'description' => $description,
+            'ip_address' => $this->input->ip_address(),
+            'ua' => $this->session->userdata('user_agent') ?: '',
+            'mac' => $this->session->userdata('mac_address') ?: ''
+        ]);
+
+        return isset($result['success']) ? (bool) $result['success'] : false;
     }
 
     private function respond(array $response)
@@ -144,7 +171,20 @@ class Registration extends CI_Controller
             $attendees = [];
         }
 
-        $this->respond($this->Registration_Model->data_status($id, $status, $attendees));
+        $result = $this->Registration_Model->data_status($id, $status, $attendees);
+        if (!empty($result['success'])) {
+            $ref_row = $this->db->select('ref_code')->where('registrationid', (int) $id)->get('act_xmas_registration')->row();
+            $ref = ($ref_row && $ref_row->ref_code) ? $ref_row->ref_code : ('#' . $id);
+            $label = ((int) $status === 1) ? 'confirmed' : 'cancelled';
+            $count = 0;
+            foreach ((array) $attendees as $aid) {
+                if ((int) $aid > 0) {
+                    $count++;
+                }
+            }
+            $this->log_activity('EDIT', 'Mark ' . $count . ' attendee(s) as ' . $label . ' (reg ' . $ref . ')');
+        }
+        $this->respond($result);
     }
 
     public function data_delete()
@@ -160,7 +200,14 @@ class Registration extends CI_Controller
             return;
         }
 
-        $this->respond($this->Registration_Model->data_delete($id));
+        $ref_row = $this->db->select('ref_code')->where('registrationid', (int) $id)->get('act_xmas_registration')->row();
+        $ref = ($ref_row && $ref_row->ref_code) ? $ref_row->ref_code : ('#' . $id);
+
+        $result = $this->Registration_Model->data_delete($id);
+        if (!empty($result['success'])) {
+            $this->log_activity('DELETE', 'Delete registration ' . $ref);
+        }
+        $this->respond($result);
     }
 
     public function data_delete_attendee()
@@ -176,7 +223,20 @@ class Registration extends CI_Controller
             return;
         }
 
-        $this->respond($this->Registration_Model->data_delete_attendee($id));
+        $att = $this->db->query(
+            'SELECT a.name, r.ref_code FROM act_xmas_attendee a
+             LEFT JOIN act_xmas_registration r ON r.registrationid = a.registrationid
+             WHERE a.attendeeid = ? LIMIT 1',
+            [(int) $id]
+        )->row();
+        $name = $att && $att->name ? $att->name : ('#' . $id);
+        $ref = ($att && $att->ref_code) ? $att->ref_code : '';
+
+        $result = $this->Registration_Model->data_delete_attendee($id);
+        if (!empty($result['success'])) {
+            $this->log_activity('DELETE', 'Delete attendee ' . $name . ($ref ? ' (reg ' . $ref . ')' : ''));
+        }
+        $this->respond($result);
     }
 
     public function data_merge()
@@ -197,7 +257,11 @@ class Registration extends CI_Controller
             $sources = [];
         }
 
-        $this->respond($this->Registration_Model->data_merge($target, $sources));
+        $result = $this->Registration_Model->data_merge($target, $sources);
+        if (!empty($result['success'])) {
+            $this->log_activity('EDIT', $result['message'] ?? ('Merge registrations into #' . $target));
+        }
+        $this->respond($result);
     }
 
     public function data_capacity()
@@ -214,7 +278,11 @@ class Registration extends CI_Controller
             return;
         }
 
-        $this->respond($this->Registration_Model->data_update_capacity($cap1, $cap2));
+        $result = $this->Registration_Model->data_update_capacity($cap1, $cap2);
+        if (!empty($result['success'])) {
+            $this->log_activity('EDIT', 'Update floor quota F1=' . $cap1 . ' F2=' . $cap2);
+        }
+        $this->respond($result);
     }
 
     /* Batas waktu pendaftaran (tanggal + jam) */
@@ -228,7 +296,14 @@ class Registration extends CI_Controller
             $enabled = $this->input->post('enabled', true);
             $date = $this->input->post('date', true);
             $time = $this->input->post('time', true);
-            $this->respond($this->Registration_Model->data_save_deadline($enabled, $date, $time));
+            $result = $this->Registration_Model->data_save_deadline($enabled, $date, $time);
+            if (!empty($result['success'])) {
+                $is_on = ($enabled === true || $enabled === 1 || $enabled === '1');
+                $this->log_activity('EDIT', $is_on
+                    ? ('Update deadline ' . $date . ' ' . $time)
+                    : 'Disable deadline');
+            }
+            $this->respond($result);
             return;
         }
 
@@ -297,6 +372,7 @@ class Registration extends CI_Controller
             return;
         }
 
+        $this->log_activity('PRINT', 'Print individual Floor ' . $params['floor']);
         $query_string = $this->print_query_string($params);
 
         $pages = site_url('activities/registration/data_printhtml' . (!empty($query_string) ? '?' . $query_string : ''));
@@ -406,6 +482,11 @@ class Registration extends CI_Controller
             return;
         }
 
+        if ((int) $ex === 1) {
+            $floor = $this->input->get('floor', true) ?: '-';
+            $this->log_activity('EXPORT', 'Export individual Floor ' . $floor);
+        }
+
         $rows = isset($result['data']) ? $result['data'] : [];
         $table = '<table border="0" width="970" class="tablerep">';
 
@@ -456,6 +537,7 @@ class Registration extends CI_Controller
             return;
         }
 
+        $this->log_activity('PRINT', 'Print group Floor ' . $params['floor']);
         $query_string = $this->print_query_string($params);
 
         $pages = site_url('activities/registration/data_printhtml_group' . (!empty($query_string) ? '?' . $query_string : ''));

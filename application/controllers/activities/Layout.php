@@ -3,6 +3,8 @@ defined('BASEPATH') or exit('No direct script access allowed');
 
 class Layout extends CI_Controller
 {
+    private $_menuid = 133;
+
     function __construct()
     {
         parent::__construct();
@@ -10,6 +12,47 @@ class Layout extends CI_Controller
         $this->load->model('Auth_Model');
         $this->load->model('Setmenu_Model');
         $this->load->model('Seating_Model');
+        $this->load->model('LogAdmin_Model');
+    }
+
+    private function log_activity($action, $description = '')
+    {
+        $current_user = $this->Auth_Model->current_user();
+
+        if (!$current_user) {
+            return false;
+        }
+
+        $description = trim((string) $description);
+        if (strlen($description) > 200) {
+            $description = substr($description, 0, 197) . '...';
+        }
+
+        $result = $this->LogAdmin_Model->data_new([
+            'mst_adminid' => $current_user->mst_adminid,
+            'set_menuid' => $this->_menuid,
+            'action' => strtoupper(trim((string) $action)),
+            'description' => $description,
+            'ip_address' => $this->input->ip_address(),
+            'ua' => $this->session->userdata('user_agent') ?: '',
+            'mac' => $this->session->userdata('mac_address') ?: ''
+        ]);
+
+        return isset($result['success']) ? (bool) $result['success'] : false;
+    }
+
+    private function format_seat_list($seats)
+    {
+        $nums = array_values(array_unique(array_filter(array_map('intval', (array) $seats))));
+        sort($nums);
+        if (!$nums) {
+            return '';
+        }
+        $list = implode(',', $nums);
+        if (strlen($list) > 80) {
+            return count($nums) . ' seats';
+        }
+        return $list;
     }
 
     private function guard_menu_access($menuid, $subperm = null)
@@ -114,14 +157,20 @@ class Layout extends CI_Controller
 
         $registrationid = $this->input->post('registrationid');
         $floor_id = $this->input->post('floor_id');
+        $seats = $this->post_array('seats');
 
         $res = $this->Seating_Model->assign_seats(
             $registrationid,
             $this->post_array('attendees'),
-            $this->post_array('seats'),
+            $seats,
             $floor_id,
             $this->current_admin_id()
         );
+        if (!empty($res['success'])) {
+            $reg = $this->db->select('ref_code')->where('registrationid', (int) $registrationid)->get('act_xmas_registration')->row();
+            $ref = ($reg && $reg->ref_code) ? $reg->ref_code : ('#' . $registrationid);
+            $this->log_activity('EDIT', 'Assign seats ' . $this->format_seat_list($seats) . ' → ' . $ref);
+        }
         $this->json_response($res['success'], $res['message'], $res['data'] ?? null);
     }
 
@@ -137,12 +186,18 @@ class Layout extends CI_Controller
 
         $floor_id = $this->input->post('floor_id');
         $registrationid = $this->input->post('registrationid');
+        $seats = $this->post_array('seats');
 
         $res = $this->Seating_Model->release_seats(
             $floor_id,
-            $this->post_array('seats'),
+            $seats,
             $registrationid !== null && $registrationid !== '' ? (int) $registrationid : null
         );
+        if (!empty($res['success'])) {
+            $reg = $this->db->select('ref_code')->where('registrationid', (int) $registrationid)->get('act_xmas_registration')->row();
+            $ref = ($reg && $reg->ref_code) ? $reg->ref_code : ('#' . $registrationid);
+            $this->log_activity('EDIT', 'Release seats ' . $this->format_seat_list($seats) . ' from ' . $ref);
+        }
         $this->json_response($res['success'], $res['message'], $res['data'] ?? null);
     }
 
@@ -171,12 +226,17 @@ class Layout extends CI_Controller
             return;
         }
 
+        $bookingid = $this->input->post('bookingid');
+        $seats = $this->post_array('seats');
         $res = $this->Seating_Model->assign_booking_seats(
-            $this->input->post('bookingid'),
-            $this->post_array('seats'),
+            $bookingid,
+            $seats,
             $this->input->post('floor_id'),
             $this->current_admin_id()
         );
+        if (!empty($res['success'])) {
+            $this->log_activity('EDIT', 'Reserve seats ' . $this->format_seat_list($seats) . ' for booking #' . (int) $bookingid);
+        }
         $this->json_response($res['success'], $res['message'], $res['data'] ?? null);
     }
 
@@ -190,11 +250,16 @@ class Layout extends CI_Controller
             return;
         }
 
+        $bookingid = $this->input->post('bookingid');
+        $seats = $this->post_array('seats');
         $res = $this->Seating_Model->release_booking_seats(
             $this->input->post('floor_id'),
-            $this->post_array('seats'),
-            $this->input->post('bookingid')
+            $seats,
+            $bookingid
         );
+        if (!empty($res['success'])) {
+            $this->log_activity('EDIT', 'Release booking seats ' . $this->format_seat_list($seats) . ' from booking #' . (int) $bookingid);
+        }
         $this->json_response($res['success'], $res['message'], $res['data'] ?? null);
     }
 }

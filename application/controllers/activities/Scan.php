@@ -12,11 +12,38 @@ class Scan extends CI_Controller
         $this->load->model('Auth_Model');
         $this->load->model('Setmenu_Model');
         $this->load->model('Seating_Model');
+        $this->load->model('LogAdmin_Model');
 
         if (!$this->Auth_Model->current_user()) {
             redirect(site_url('activities/authentication/login'));
             exit;
         }
+    }
+
+    private function log_activity($action, $description = '')
+    {
+        $current_user = $this->Auth_Model->current_user();
+
+        if (!$current_user) {
+            return false;
+        }
+
+        $description = trim((string) $description);
+        if (strlen($description) > 200) {
+            $description = substr($description, 0, 197) . '...';
+        }
+
+        $result = $this->LogAdmin_Model->data_new([
+            'mst_adminid' => $current_user->mst_adminid,
+            'set_menuid' => $this->_menuid,
+            'action' => strtoupper(trim((string) $action)),
+            'description' => $description,
+            'ip_address' => $this->input->ip_address(),
+            'ua' => $this->session->userdata('user_agent') ?: '',
+            'mac' => $this->session->userdata('mac_address') ?: ''
+        ]);
+
+        return isset($result['success']) ? (bool) $result['success'] : false;
     }
 
     private function respond(array $response)
@@ -81,6 +108,19 @@ class Scan extends CI_Controller
             return;
         }
 
-        $this->respond($this->Seating_Model->set_scan_status($attendeeid, $action));
+        $result = $this->Seating_Model->set_scan_status($attendeeid, $action);
+        if (!empty($result['success']) && empty($result['noop'])) {
+            $row = $this->db->query(
+                'SELECT a.name, r.ref_code FROM act_xmas_attendee a
+                 LEFT JOIN act_xmas_registration r ON r.registrationid = a.registrationid
+                 WHERE a.attendeeid = ? LIMIT 1',
+                [(int) $attendeeid]
+            )->row();
+            $name = $row && $row->name ? $row->name : ('#' . $attendeeid);
+            $ref = ($row && $row->ref_code) ? $row->ref_code : '';
+            $label = ((string) $action === 'confirm') ? 'Confirm' : 'Check-in';
+            $this->log_activity('EDIT', $label . ' attendee ' . $name . ($ref ? ' (reg ' . $ref . ')' : ''));
+        }
+        $this->respond($result);
     }
 }

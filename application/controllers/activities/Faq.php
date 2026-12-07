@@ -12,11 +12,38 @@ class Faq extends CI_Controller
         $this->load->model('Auth_Model');
         $this->load->model('Setmenu_Model');
         $this->load->model('Faq_Model');
+        $this->load->model('LogAdmin_Model');
 
         if (!$this->Auth_Model->current_user()) {
             redirect(site_url('activities/authentication/login'));
             exit;
         }
+    }
+
+    private function log_activity($action, $description = '')
+    {
+        $current_user = $this->Auth_Model->current_user();
+
+        if (!$current_user) {
+            return false;
+        }
+
+        $description = trim((string) $description);
+        if (strlen($description) > 200) {
+            $description = substr($description, 0, 197) . '...';
+        }
+
+        $result = $this->LogAdmin_Model->data_new([
+            'mst_adminid' => $current_user->mst_adminid,
+            'set_menuid' => $this->_menuid,
+            'action' => strtoupper(trim((string) $action)),
+            'description' => $description,
+            'ip_address' => $this->input->ip_address(),
+            'ua' => $this->session->userdata('user_agent') ?: '',
+            'mac' => $this->session->userdata('mac_address') ?: ''
+        ]);
+
+        return isset($result['success']) ? (bool) $result['success'] : false;
     }
 
     private function respond(array $response)
@@ -87,6 +114,10 @@ class Faq extends CI_Controller
         ];
 
         $result = $this->Faq_Model->data_new($input);
+        if (!empty($result['success'])) {
+            $q = mb_substr(trim((string) ($input['question'] ?? '')), 0, 60);
+            $this->log_activity('NEW', 'Create FAQ: ' . $q);
+        }
         $this->respond($result);
     }
 
@@ -139,6 +170,10 @@ class Faq extends CI_Controller
         ];
 
         $result = $this->Faq_Model->data_update($id, $input);
+        if (!empty($result['success'])) {
+            $q = mb_substr(trim((string) ($input['question'] ?? '')), 0, 60);
+            $this->log_activity('EDIT', 'Update FAQ #' . $id . ' ' . $q);
+        }
         $this->respond($result);
     }
 
@@ -155,7 +190,13 @@ class Faq extends CI_Controller
             return;
         }
 
+        $item = $this->db->get_where('set_faq', ['set_faqid' => (int) $id])->row();
+        $q = $item ? mb_substr(trim((string) $item->question), 0, 60) : ('#' . $id);
+
         $result = $this->Faq_Model->data_delete($id);
+        if (!empty($result['success'])) {
+            $this->log_activity('DELETE', 'Delete FAQ #' . $id . ': ' . $q);
+        }
         $this->respond($result);
     }
 }

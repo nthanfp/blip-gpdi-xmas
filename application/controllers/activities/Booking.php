@@ -13,11 +13,38 @@ class Booking extends CI_Controller
         $this->load->model('Setmenu_Model');
         $this->load->model('Booking_Model');
         $this->load->model('Registration_Model');
+        $this->load->model('LogAdmin_Model');
 
         if (!$this->Auth_Model->current_user()) {
             redirect(site_url('activities/authentication/login'));
             exit;
         }
+    }
+
+    private function log_activity($action, $description = '')
+    {
+        $current_user = $this->Auth_Model->current_user();
+
+        if (!$current_user) {
+            return false;
+        }
+
+        $description = trim((string) $description);
+        if (strlen($description) > 200) {
+            $description = substr($description, 0, 197) . '...';
+        }
+
+        $result = $this->LogAdmin_Model->data_new([
+            'mst_adminid' => $current_user->mst_adminid,
+            'set_menuid' => $this->_menuid,
+            'action' => strtoupper(trim((string) $action)),
+            'description' => $description,
+            'ip_address' => $this->input->ip_address(),
+            'ua' => $this->session->userdata('user_agent') ?: '',
+            'mac' => $this->session->userdata('mac_address') ?: ''
+        ]);
+
+        return isset($result['success']) ? (bool) $result['success'] : false;
     }
 
     private function respond(array $response)
@@ -118,6 +145,10 @@ class Booking extends CI_Controller
         ];
 
         $result = $this->Booking_Model->data_new($input);
+        if (!empty($result['success'])) {
+            $this->log_activity('NEW', 'Create booking ' . ($input['name'] ?? '')
+                . ' (Floor ' . ($input['floor'] ?? '?') . ', ' . ($input['seats'] ?? '?') . ' seats)');
+        }
         $this->respond($result);
     }
 
@@ -174,6 +205,9 @@ class Booking extends CI_Controller
         ];
 
         $result = $this->Booking_Model->data_update($id, $input);
+        if (!empty($result['success'])) {
+            $this->log_activity('EDIT', 'Update booking #' . $id . ' ' . ($input['name'] ?? ''));
+        }
         $this->respond($result);
     }
 
@@ -190,7 +224,13 @@ class Booking extends CI_Controller
             return;
         }
 
+        $item = $this->db->get_where('act_xmas_booking', ['bookingid' => (int) $id])->row();
+        $label = $item ? trim($item->name . ($item->keterangan ? ' / ' . $item->keterangan : '')) : ('#' . $id);
+
         $result = $this->Booking_Model->data_delete($id);
+        if (!empty($result['success'])) {
+            $this->log_activity('DELETE', 'Delete booking #' . $id . ' ' . $label);
+        }
         $this->respond($result);
     }
 
@@ -215,6 +255,11 @@ class Booking extends CI_Controller
         }
 
         $result = $this->Booking_Model->data_bulk_status($ids, (int) $status);
+        if (!empty($result['success'])) {
+            $label = ((int) $status === 1) ? 'cancel' : 'activate';
+            $n = count($ids);
+            $this->log_activity('EDIT', 'Bulk ' . $label . ' ' . $n . ' booking(s)');
+        }
         $this->respond($result);
     }
 
@@ -278,6 +323,9 @@ class Booking extends CI_Controller
         $responseid = (int) $this->input->post('responseid', true);
         $bookingid = (int) $this->input->post('bookingid', true);
         $result = $this->Booking_Model->delete_response($responseid, $bookingid);
+        if (!empty($result['success'])) {
+            $this->log_activity('DELETE', 'Remove attendance entry booking #' . $bookingid);
+        }
         $this->respond($result);
     }
 
@@ -288,7 +336,12 @@ class Booking extends CI_Controller
             return;
         }
         $bookingid = (int) $this->input->post('bookingid', true);
+        $item = $this->db->get_where('act_xmas_booking', ['bookingid' => $bookingid])->row();
+        $name = $item ? $item->name : '';
         $result = $this->Booking_Model->clear_responses($bookingid);
+        if (!empty($result['success'])) {
+            $this->log_activity('DELETE', 'Clear attendance booking #' . $bookingid . ' ' . $name);
+        }
         $this->respond($result);
     }
 }
