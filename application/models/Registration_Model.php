@@ -457,7 +457,122 @@ class Registration_Model extends CI_Model
             [$id]
         )->result();
 
+        /* Sisa kuota lantai (dipakai UI Add Attendee) */
+        $row->remaining = $this->floor_remaining((int) $row->floor);
+
         return ['success' => true, 'message' => 'OK', 'data' => $row];
+    }
+
+    /* Sisa kursi lantai = kapasitas − terdaftar (reg+attendee tak dibatalkan) − booking aktif.
+       Rumus sama dengan form publik & data_stats. */
+    private function floor_remaining($floor)
+    {
+        $floor = (int) $floor;
+        $floor_row = $this->db->where('floor', $floor)->get('set_xmas_floor')->row();
+        if (!$floor_row) {
+            return 0;
+        }
+
+        $registered = (int) $this->db->query(
+            'SELECT COUNT(a.attendeeid) AS people
+             FROM ' . $this->_table . ' r
+             JOIN ' . $this->_attendee . ' a ON a.registrationid = r.registrationid
+             WHERE r.floor = ? AND r.status <> 2 AND a.status <> 2',
+            [$floor]
+        )->row()->people;
+
+        $booked = 0;
+        if ($this->db->table_exists('act_xmas_booking')) {
+            $this->load->model('Booking_Model');
+            $bookedMap = $this->Booking_Model->booked_by_floor();
+            $booked = isset($bookedMap[$floor]) ? (int) $bookedMap[$floor] : 0;
+        }
+
+        return max(0, (int) $floor_row->capacity - $registered - $booked);
+    }
+
+    public function data_add_attendee($registrationid, $name, $age)
+    {
+        $registrationid = (int) $registrationid;
+        $name = trim((string) $name);
+        $age = (int) $age;
+
+        if (!$registrationid) {
+            return ['success' => false, 'message' => 'Registration ID is required'];
+        }
+        if ($name === '') {
+            return ['success' => false, 'message' => 'Name is required'];
+        }
+        if (mb_strlen($name) > 50) {
+            return ['success' => false, 'message' => 'Name max 50 characters'];
+        }
+        if ($age < 0 || $age > 120) {
+            return ['success' => false, 'message' => 'Age must be between 0 and 120'];
+        }
+
+        $reg = $this->db->where('registrationid', $registrationid)->get($this->_table)->row();
+        if (!$reg) {
+            return ['success' => false, 'message' => 'Registration not found'];
+        }
+        if ((int) $reg->status === 2) {
+            return ['success' => false, 'message' => 'Cannot add attendees to a cancelled registration'];
+        }
+
+        /* Ketentuan seat: sisa kuota lantai harus masih ada */
+        $remaining = $this->floor_remaining((int) $reg->floor);
+        if ($remaining < 1) {
+            return ['success' => false, 'message' => 'No seats remaining on Floor ' . (int) $reg->floor . ' — cannot add attendee'];
+        }
+
+        $attendee_count = $this->db->where('registrationid', $registrationid)->count_all_results($this->_attendee);
+
+        $this->db->insert($this->_attendee, [
+            'registrationid' => $registrationid,
+            'name' => $name,
+            'age' => $age,
+            'status' => 0,
+            'is_primary' => $attendee_count === 0 ? 1 : 0,
+            'created_date' => date('Y-m-d H:i:s'),
+        ]);
+
+        if (!$this->db->affected_rows()) {
+            return ['success' => false, 'message' => 'Failed to add attendee'];
+        }
+
+        return ['success' => true, 'message' => 'Attendee added'];
+    }
+
+    public function data_update_attendee($attendeeid, $name, $age)
+    {
+        $attendeeid = (int) $attendeeid;
+        $name = trim((string) $name);
+        $age = (int) $age;
+
+        if (!$attendeeid) {
+            return ['success' => false, 'message' => 'Attendee ID is required'];
+        }
+        if ($name === '') {
+            return ['success' => false, 'message' => 'Name is required'];
+        }
+        if (mb_strlen($name) > 50) {
+            return ['success' => false, 'message' => 'Name max 50 characters'];
+        }
+        if ($age < 0 || $age > 120) {
+            return ['success' => false, 'message' => 'Age must be between 0 and 120'];
+        }
+
+        $exists = $this->db->where('attendeeid', $attendeeid)->count_all_results($this->_attendee);
+        if (!$exists) {
+            return ['success' => false, 'message' => 'Attendee not found'];
+        }
+
+        $this->db->where('attendeeid', $attendeeid);
+        $this->db->update($this->_attendee, [
+            'name' => $name,
+            'age' => $age,
+        ]);
+
+        return ['success' => true, 'message' => 'Attendee updated'];
     }
 
     public function data_status($id, $status, $attendee_ids = [])

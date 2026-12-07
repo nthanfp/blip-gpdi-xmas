@@ -70,8 +70,10 @@
         }
 
         .seating-map .seat-aisle {
-            width: var(--aisle-width);
-            flex: 0 0 var(--aisle-width);
+            /* 1 flex unit = lebar 1 kursi — sejajar di semua baris */
+            flex: 1 1 0;
+            min-width: 18px;
+            height: var(--seat-size);
             position: relative;
         }
 
@@ -503,8 +505,9 @@
                 $html = '';
 
                 foreach ($rows as $i => $row) {
-                    /* snake: baris ganjil-index (1,3,5...) dibaca kanan->kiri */
-                    $reverse = ($i % 2 === 1);
+                    /* snake: sort_order genap = baca kanan->kiri (stabil walau ada gap/row kosong)
+                       force_forward=1 mengecualikan (contoh: floor1 baris 20) */
+                    $reverse = (((int) $row['sort_order']) % 2 === 0) && empty($row['force_forward']);
                     $row_no_aisle = !empty($row['no_aisle']);
 
                     $children = [];
@@ -536,8 +539,9 @@
                             $children[] = ['t' => 'pillar'];
                             $units += 1;
                         } elseif ($type === 'empty') {
-                            $children[] = ['t' => 'blank'];
-                            $units += 1;
+                            $es = max(1, $uc);
+                            $children[] = ['t' => 'blank', 'size' => $es];
+                            $units += $es;
                         }
                     }
 
@@ -560,7 +564,8 @@
                         } elseif ($ch['t'] === 'table') {
                             $cells .= '<div class="seat-block" style="flex-grow: 1"><div class="seat seat-table" title="Meja (table)"></div></div>';
                         } elseif ($ch['t'] === 'blank') {
-                            $cells .= '<div class="seat-block" style="flex-grow: 1"><div class="seat seat-blank" title="Empty seat"></div></div>';
+                            $esz = $ch['size'] ?? 1;
+                            $cells .= '<div class="seat-block" style="flex-grow: ' . $esz . '"><div class="seat seat-blank" title="Empty seat" style="flex-grow:' . $esz . '"></div></div>';
                         } elseif ($ch['t'] === 'pillar') {
                             $cells .= '<div class="seat-block" style="flex-grow: 1"><div class="seat seat-pillar-box" title="Pillar"></div></div>';
                         } elseif ($ch['t'] === 'hidden') {

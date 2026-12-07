@@ -239,6 +239,52 @@ class Registration extends CI_Controller
         $this->respond($result);
     }
 
+    public function data_add_attendee()
+    {
+        if (!$this->guard_menu_access($this->_menuid, 'update')) {
+            return;
+        }
+
+        $reg_id = $this->input->post('registrationid', true);
+        $name = $this->input->post('name', true);
+        $age = $this->input->post('age', true);
+
+        if ($reg_id === null || $reg_id === '') {
+            $this->respond(['success' => false, 'message' => 'Registration ID is required']);
+            return;
+        }
+
+        $result = $this->Registration_Model->data_add_attendee($reg_id, $name, $age);
+        if (!empty($result['success'])) {
+            $ref_row = $this->db->select('ref_code')->where('registrationid', (int) $reg_id)->get('act_xmas_registration')->row();
+            $ref = ($ref_row && $ref_row->ref_code) ? $ref_row->ref_code : ('#' . $reg_id);
+            $this->log_activity('NEW', 'Add attendee ' . trim((string) $name) . ' (reg ' . $ref . ')');
+        }
+        $this->respond($result);
+    }
+
+    public function data_update_attendee()
+    {
+        if (!$this->guard_menu_access($this->_menuid, 'update')) {
+            return;
+        }
+
+        $attendeeid = $this->input->post('attendeeid', true);
+        $name = $this->input->post('name', true);
+        $age = $this->input->post('age', true);
+
+        if (!$attendeeid) {
+            $this->respond(['success' => false, 'message' => 'Attendee ID is required']);
+            return;
+        }
+
+        $result = $this->Registration_Model->data_update_attendee($attendeeid, $name, $age);
+        if (!empty($result['success'])) {
+            $this->log_activity('EDIT', 'Update attendee ' . trim((string) $name));
+        }
+        $this->respond($result);
+    }
+
     public function data_merge()
     {
         if (!$this->guard_menu_access($this->_menuid, 'update')) {

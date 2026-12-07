@@ -438,6 +438,8 @@
                 status: '<?= site_url("activities/registration/data_status") ?>',
                 delete: '<?= site_url("activities/registration/data_delete") ?>',
                 deleteAttendee: '<?= site_url("activities/registration/data_delete_attendee") ?>',
+                addAttendee: '<?= site_url("activities/registration/data_add_attendee") ?>',
+                updateAttendee: '<?= site_url("activities/registration/data_update_attendee") ?>',
                 merge: '<?= site_url("activities/registration/data_merge") ?>',
                 capacity: '<?= site_url("activities/registration/data_capacity") ?>',
                 deadline: '<?= site_url("activities/registration/data_deadline") ?>'
@@ -923,8 +925,10 @@
             })
 
             /* Detail */
-            $(document).on('click', '.btn-detail', function () {
-                const id = $(this).data('id')
+            let detailRegId = null
+
+            const openDetail = (id) => {
+                detailRegId = id
                 $('#detailBody').html('<div class="text-center text-muted py-3">Loading...</div>')
                 $('#btnViewRegistration').addClass('d-none').attr('href', '#')
                 $('#modalDetail').modal('show')
@@ -939,53 +943,238 @@
                             $('#detailBody').html('<div class="alert alert-warning mb-0 py-2 text-sm"><i class="fas fa-exclamation-triangle mr-1"></i> Data not found.</div>')
                             return
                         }
-                        const d = res.data
-                        const attendees = d.attendees || []
-                        const wa = waLink(d.phone)
-
-                        if (d.ref_code) {
-                            $('#btnViewRegistration')
-                                .attr('href', '<?= site_url('p/') ?>' + encodeURIComponent(d.ref_code))
-                                .removeClass('d-none')
-                        }
-                        const seatBadge = (a) => {
-                            if (a.seat_number) return `<span class="badge badge-success">Seat ${a.seat_number}</span>`
-                            if (a.status == 1) return `<span class="badge badge-warning">No seat</span>`
-                            return `<span class="text-muted">&mdash;</span>`
-                        }
-                        const rows = attendees.map((a, i) => `
-                            <tr>
-                                <td class="text-center text-muted" style="width:36px">${i + 1}</td>
-                                <td>${escapeHtml(upperName(a.name))}</td>
-                                <td class="text-right text-nowrap" style="width:80px">${escapeHtml(a.age)} yrs</td>
-                                <td class="text-center text-nowrap" style="width:100px">${statusBadge(a.status)}</td>
-                                <td class="text-center text-nowrap" style="width:90px">${seatBadge(a)}</td>
-                            </tr>`).join('')
-
-                        $('#detailBody').html(`
-                            <div class="row text-sm mb-2">
-                                <div class="col-6 mb-1"><span class="text-muted">Code:</span> <code class="text-dark">${escapeHtml(d.ref_code || '-')}</code></div>
-                                <div class="col-6 mb-1"><span class="text-muted">Phone:</span>
-                                    ${d.phone ? `
-                                        <span class="text-dark">${escapeHtml(d.phone)}</span>
-                                        <button type="button" class="btn btn-xs btn-outline-secondary ml-1 p-0 px-1" id="btnCopyPhone" data-phone="${escapeHtml(d.phone)}" title="Copy number"><i class="far fa-copy"></i></button>
-                                        ${wa ? `<a href="${wa}" target="_blank" rel="noopener" class="btn btn-xs btn-outline-success ml-1 p-0 px-1" title="Open WhatsApp"><i class="fab fa-whatsapp text-success"></i></a>` : ''}
-                                    ` : '<span class="text-muted">-</span>'}
-                                </div>
-                                <div class="col-6 mb-1"><span class="text-muted">Floor:</span> ${escapeHtml('Floor ' + d.floor)}</div>
-                                <div class="col-6 mb-1"><span class="text-muted">Registered:</span> ${escapeHtml(formatDate(d.created_date))}</div>
-                            </div>
-                            <div class="d-flex justify-content-between align-items-center mb-2">
-                                <h6 class="mb-0 text-sm"><i class="fas fa-users mr-1 text-muted"></i> Attendee List</h6>
-                                <span class="badge badge-secondary">${attendees.length} PEOPLE</span>
-                            </div>
-                            <div class="table-responsive">
-                                <table class="table table-sm table-striped table-bordered mb-0 text-sm">
-                                    <thead><tr><th class="text-center" style="width:36px">#</th><th>Name</th><th class="text-right" style="width:80px">Age</th><th class="text-center" style="width:100px">Status</th><th class="text-center" style="width:90px">Seat</th></tr></thead>
-                                    <tbody>${rows || '<tr><td colspan="5" class="text-center text-muted py-3">No attendees yet</td></tr>'}</tbody>
-                                </table>
-                            </div>`)
+                        renderDetail(res.data)
                     }
+                })
+            }
+
+            const renderDetail = (d) => {
+                const attendees = d.attendees || []
+                const wa = waLink(d.phone)
+                detailRegId = d.registrationid
+
+                if (d.ref_code) {
+                    $('#btnViewRegistration')
+                        .attr('href', '<?= site_url('p/') ?>' + encodeURIComponent(d.ref_code))
+                        .removeClass('d-none')
+                }
+                const seatBadge = (a) => {
+                    if (a.seat_number) return `<span class="badge badge-success">Seat ${a.seat_number}</span>`
+                    if (a.status == 1) return `<span class="badge badge-warning">No seat</span>`
+                    return `<span class="text-muted">&mdash;</span>`
+                }
+                const rows = attendees.map((a, i) => `
+                    <tr>
+                        <td class="text-center text-muted" style="width:36px">${i + 1}</td>
+                        <td>${escapeHtml(upperName(a.name))}</td>
+                        <td class="text-right text-nowrap" style="width:70px">${escapeHtml(a.age)} yrs</td>
+                        <td class="text-center text-nowrap" style="width:90px">${statusBadge(a.status)}</td>
+                        <td class="text-center text-nowrap" style="width:80px">${seatBadge(a)}</td>
+                        <td class="text-center text-nowrap" style="width:70px">
+                            <button type="button" class="btn btn-xs btn-outline-secondary btn-att-edit" title="Edit"
+                                data-att="${escapeHtml(a.attendeeid)}" data-name="${escapeHtml(a.name)}" data-age="${escapeHtml(a.age)}">
+                                <i class="fas fa-pen"></i>
+                            </button>
+                            <button type="button" class="btn btn-xs btn-outline-danger btn-att-delete" title="Delete"
+                                data-att="${escapeHtml(a.attendeeid)}" data-name="${escapeHtml(a.name)}">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </td>
+                    </tr>`).join('')
+
+                const remaining = Number(d.remaining || 0)
+                const remainingBadge = remaining > 0
+                    ? `<span class="badge badge-success">${remaining} seat(s) left</span>`
+                    : `<span class="badge badge-danger">No seats left</span>`
+
+                $('#detailBody').html(`
+                    <div class="row text-sm mb-2">
+                        <div class="col-6 mb-1"><span class="text-muted">Code:</span> <code class="text-dark">${escapeHtml(d.ref_code || '-')}</code></div>
+                        <div class="col-6 mb-1"><span class="text-muted">Phone:</span>
+                            ${d.phone ? `
+                                <span class="text-dark">${escapeHtml(d.phone)}</span>
+                                <button type="button" class="btn btn-xs btn-outline-secondary ml-1 p-0 px-1" id="btnCopyPhone" data-phone="${escapeHtml(d.phone)}" title="Copy number"><i class="far fa-copy"></i></button>
+                                ${wa ? `<a href="${wa}" target="_blank" rel="noopener" class="btn btn-xs btn-outline-success ml-1 p-0 px-1" title="Open WhatsApp"><i class="fab fa-whatsapp text-success"></i></a>` : ''}
+                            ` : '<span class="text-muted">-</span>'}
+                        </div>
+                        <div class="col-6 mb-1"><span class="text-muted">Floor:</span> ${escapeHtml('Floor ' + d.floor)}</div>
+                        <div class="col-6 mb-1"><span class="text-muted">Registered:</span> ${escapeHtml(formatDate(d.created_date))}</div>
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap">
+                        <h6 class="mb-0 text-sm"><i class="fas fa-users mr-1 text-muted"></i> Attendee List
+                            <span class="badge badge-secondary ml-1">${attendees.length} PEOPLE</span>
+                            ${remainingBadge}
+                        </h6>
+                        <button type="button" class="btn btn-xs btn-primary mt-1 mt-md-0" id="btnAttAdd"
+                            ${Number(d.status) === 2 || remaining < 1 ? 'disabled' : ''}>
+                            <i class="fas fa-plus mr-1"></i> Add Attendee
+                        </button>
+                    </div>
+
+                    <div class="card card-outline card-secondary mb-2 d-none" id="attFormCard">
+                        <div class="card-header py-1 px-2">
+                            <h6 class="card-title mb-0 text-sm" id="attFormTitle">Add Attendee</h6>
+                        </div>
+                        <div class="card-body py-2 px-2">
+                            <input type="hidden" id="attFormId" value="">
+                            <div class="form-row">
+                                <div class="form-group col-12 col-sm-7 mb-2">
+                                    <label class="mb-0">Name</label>
+                                    <input type="text" class="form-control form-control-sm" id="attFormName"
+                                        maxlength="50" placeholder="Full name" autocomplete="off">
+                                </div>
+                                <div class="form-group col-6 col-sm-3 mb-2">
+                                    <label class="mb-0">Age</label>
+                                    <input type="number" class="form-control form-control-sm" id="attFormAge"
+                                        min="0" max="120" value="0" autocomplete="off">
+                                </div>
+                                <div class="form-group col-6 col-sm-2 mb-2 d-flex align-items-end">
+                                    <div class="d-flex w-100">
+                                        <button type="button" class="btn btn-sm btn-primary mr-1 flex-grow-1" id="btnAttSave">
+                                            <i class="fas fa-save"></i>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-secondary" id="btnAttCancel" title="Cancel">
+                                            <i class="fas fa-times"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                            <small class="text-muted d-block" id="attFormHint"></small>
+                        </div>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table class="table table-sm table-striped table-bordered mb-0 text-sm">
+                            <thead><tr><th class="text-center" style="width:36px">#</th><th>Name</th><th class="text-right" style="width:70px">Age</th><th class="text-center" style="width:90px">Status</th><th class="text-center" style="width:80px">Seat</th><th class="text-center" style="width:70px">Action</th></tr></thead>
+                            <tbody>${rows || '<tr><td colspan="6" class="text-center text-muted py-3">No attendees yet</td></tr>'}</tbody>
+                        </table>
+                    </div>`)
+            }
+
+            $(document).on('click', '.btn-detail', function () {
+                openDetail($(this).data('id'))
+            })
+
+            const hideAttForm = () => {
+                $('#attFormCard').addClass('d-none')
+                $('#attFormId').val('')
+                $('#attFormName').val('')
+                $('#attFormAge').val('0')
+            }
+
+            $(document).on('click', '#btnAttAdd', function () {
+                $('#attFormTitle').html('<i class="fas fa-user-plus mr-1"></i> Add Attendee')
+                $('#attFormId').val('')
+                $('#attFormName').val('')
+                $('#attFormAge').val('0')
+                $('#attFormHint').text('New attendee starts as Pending. Seat quota for this floor is checked on save.')
+                $('#attFormCard').removeClass('d-none')
+                $('#attFormName').trigger('focus')
+            })
+
+            $(document).on('click', '.btn-att-edit', function () {
+                $('#attFormTitle').html('<i class="fas fa-user-edit mr-1"></i> Edit Attendee')
+                $('#attFormId').val(String($(this).data('att')))
+                $('#attFormName').val(String($(this).data('name') || ''))
+                $('#attFormAge').val(String($(this).data('age') || '0'))
+                $('#attFormHint').text('Editing name/age does not change seat usage.')
+                $('#attFormCard').removeClass('d-none')
+                $('#attFormName').trigger('focus')
+            })
+
+            $(document).on('click', '#btnAttCancel', function () {
+                hideAttForm()
+            })
+
+            $(document).on('click', '#btnAttSave', function () {
+                const id = String($('#attFormId').val() || '')
+                const name = String($('#attFormName').val() || '').trim()
+                const age = $('#attFormAge').val()
+
+                if (!name) {
+                    Swal.fire('Warning', 'Name is required.', 'warning')
+                    return
+                }
+                if (age === '' || Number(age) < 0 || Number(age) > 120) {
+                    Swal.fire('Warning', 'Age must be between 0 and 120.', 'warning')
+                    return
+                }
+
+                const isEdit = !!id
+                const url = isEdit ? endpoints.updateAttendee : endpoints.addAttendee
+                const data = isEdit
+                    ? { attendeeid: id, name: name, age: age }
+                    : { registrationid: detailRegId, name: name, age: age }
+
+                $.ajax({
+                    url: url,
+                    type: 'POST',
+                    dataType: 'json',
+                    data: data,
+                    beforeSend: function () {
+                        $.LoadingOverlay('show', { background: 'rgba(0, 0, 0, 0.25)' });
+                    },
+                    success: function (response) {
+                        if (!response.success) {
+                            Swal.fire('Error', response.message || 'Failed to save attendee', 'error')
+                            return
+                        }
+                        hideAttForm()
+                        Swal.fire('Success', response.message || 'Saved', 'success')
+                        openDetail(detailRegId)
+                        refresh()
+                    },
+                    complete: function () {
+                        $.LoadingOverlay('hide');
+                    },
+                    error: function (xhr) {
+                        console.error(xhr.responseText);
+                        Swal.fire('Error', 'Server error (' + xhr.status + ')', 'error')
+                    }
+                })
+            })
+
+            $(document).on('click', '.btn-att-delete', function () {
+                const attendeeid = $(this).data('att')
+                const name = $(this).data('name')
+
+                Swal.fire({
+                    title: 'Delete this attendee?',
+                    text: (name ? upperName(name) + ' will be removed from the registration.' : 'This person will be removed.'),
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonColor: '#d33',
+                    confirmButtonText: 'Delete'
+                }).then(function (res) {
+                    if (!res.isConfirmed) return
+
+                    $.ajax({
+                        url: endpoints.deleteAttendee,
+                        type: 'POST',
+                        dataType: 'json',
+                        data: { id: attendeeid },
+                        beforeSend: function () {
+                            $.LoadingOverlay('show', { background: 'rgba(0, 0, 0, 0.25)' });
+                        },
+                        success: function (response) {
+                            if (!response.success) {
+                                Swal.fire('Error', response.message || 'Failed to delete', 'error')
+                                return
+                            }
+                            hideAttForm()
+                            Swal.fire('Success', response.message || 'Deleted', 'success')
+                            openDetail(detailRegId)
+                            refresh()
+                        },
+                        complete: function () {
+                            $.LoadingOverlay('hide');
+                        },
+                        error: function (xhr) {
+                            console.error(xhr.responseText);
+                            Swal.fire('Error', 'Server error (' + xhr.status + ')', 'error')
+                        }
+                    })
                 })
             })
 
