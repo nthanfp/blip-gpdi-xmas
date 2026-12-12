@@ -21,6 +21,7 @@
                         <div class="dropdown-menu">
                             <a class="dropdown-item" href="#" data-floor="1">Floor 1 (Individual)</a>
                             <a class="dropdown-item" href="#" data-floor="2">Floor 2 (Individual)</a>
+                            <a class="dropdown-item d-none" data-all="1" href="#" data-floor="">Print All Floors (Group)</a>
                         </div>
                     </div>
                     <div class="mb-1">
@@ -532,7 +533,8 @@
                 if (state.view !== 'people' && state.view !== 'group') return
                 const params = []
                 if (state.search !== '') params.push(`search=${encodeURIComponent(state.search)}`)
-                params.push(`floor=${encodeURIComponent(printFloor)}`)
+                /* floor kosong = All Floors (hanya group) */
+                if (printFloor !== '') params.push(`floor=${encodeURIComponent(printFloor)}`)
                 if (state.status !== '') params.push(`status=${encodeURIComponent(state.status)}`)
                 if (state.sortBy !== '') params.push(`sort_by=${encodeURIComponent(state.sortBy)}`)
                 if (state.sortOrder !== '') params.push(`sort_order=${encodeURIComponent(state.sortOrder)}`)
@@ -543,7 +545,8 @@
 
             $('#printFloorToggle .dropdown-item').on('click', function (e) {
                 e.preventDefault()
-                printFloor = String($(this).data('floor') || '1')
+                /* data-floor="" (All Floors) → printFloor '' ; selain itu default '1' */
+                printFloor = $(this).is('[data-all]') ? '' : String($(this).data('floor') || '1')
                 $('#printFloorToggle .dropdown-item').removeClass('active')
                 $(this).addClass('active')
                 openPrintUrl()
@@ -568,8 +571,11 @@
 
                 const suffix = state.view === 'group' ? '(Group)' : '(Individual)'
                 $('#printFloorToggle .dropdown-item').each(function () {
+                    if ($(this).data('all')) return /* item All Floors: label tetap */
                     $(this).text(`Floor ${$(this).data('floor')} ${suffix}`)
                 })
+                /* Print All Floors: hanya di tab Group */
+                $('#printFloorToggle .dropdown-item[data-all]').toggleClass('d-none', state.view !== 'group')
             }
 
             $('#btnExport').on('click', function () {
@@ -696,6 +702,12 @@
                 $('#btnViewDupes').toggleClass('active', view === 'dupes')
                 $('#viewTitle').text(view === 'dupes' ? 'Duplicate Registrations' : 'Registration List')
                 $('#ageMinWrap, #ageMaxWrap').toggle(view === 'people')
+                /* All Floors hanya valid di tab Group; pindah tab → reset ke Floor 1 */
+                if (view !== 'group' && printFloor === '') {
+                    printFloor = '1'
+                    $('#printFloorToggle .dropdown-item').removeClass('active')
+                    $('#printFloorToggle .dropdown-item[data-floor="1"]').addClass('active')
+                }
                 clearMergeSelection()
                 updatePrintExport()
                 renderHead()

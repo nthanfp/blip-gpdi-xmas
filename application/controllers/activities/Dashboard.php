@@ -317,9 +317,10 @@ class Dashboard extends CI_Controller
     {
         return '
 			<tr>
-                <td class="headertd" width="670"></td>
+                <td class="headertd" width="520"></td>
                 <td class="headertd" width="150" style="text-align:right;">LANTAI 1</td>
                 <td class="headertd" width="150" style="text-align:right;">LANTAI 2</td>
+                <td class="headertd" width="150" style="text-align:right;">TOTAL</td>
             </tr>';
     }
 
@@ -365,22 +366,37 @@ class Dashboard extends CI_Controller
             return strtoupper(htmlspecialchars($v, ENT_QUOTES, 'UTF-8'));
         };
 
-        $rows = '';
-        $rows .= "<tr><td width='670' style='font-weight:bold;'>REGISTRATION</td><td width='150'></td><td width='150'></td></tr>";
-        $rows .= "<tr><td width='670' style='padding-left:40px;'>JUMLAH PENDAFTAR</td>"
-            . "<td width='150' style='text-align:right;'>{$reg1}</td>"
-            . "<td width='150' style='text-align:right;'>{$reg2}</td></tr>";
-        $rows .= "<tr><td width='670' style='padding-left:40px;'>SUDAH KONFIRMASI</td>"
-            . "<td width='150' style='text-align:right;'>" . $num($f1, 'confirmed') . "</td>"
-            . "<td width='150' style='text-align:right;'>" . $num($f2, 'confirmed') . "</td></tr>";
-        $rows .= "<tr><td width='670' style='padding-left:40px;'>BELUM KONFIRMASI</td>"
-            . "<td width='150' style='text-align:right;'>" . $num($f1, 'pending') . "</td>"
-            . "<td width='150' style='text-align:right;'>" . $num($f2, 'pending') . "</td></tr>";
+        $totReg = $reg1 + $reg2;
+        $conf1 = $num($f1, 'confirmed');
+        $conf2 = $num($f2, 'confirmed');
+        $totConf = $conf1 + $conf2;
+        $pend1 = $num($f1, 'pending');
+        $pend2 = $num($f2, 'pending');
+        $totPend = $pend1 + $pend2;
+        $totCap = $cap1 + $cap2;
+        $totUsed = $used1 + $used2;
+        $totRem = $rem1 + $rem2;
 
-        $rows .= "<tr><td width='670' style='font-weight:bold;'>BOOKING &amp; INVITATION</td><td width='150'></td><td width='150'></td></tr>";
+        $rows = '';
+        $rows .= "<tr><td width='520' style='font-weight:bold;'>REGISTRATION</td><td width='150'></td><td width='150'></td><td width='150'></td></tr>";
+        $rows .= "<tr><td width='520' style='padding-left:40px;'>JUMLAH PENDAFTAR</td>"
+            . "<td width='150' style='text-align:right;'>{$reg1}</td>"
+            . "<td width='150' style='text-align:right;'>{$reg2}</td>"
+            . "<td width='150' style='text-align:right;'>{$totReg}</td></tr>";
+        $rows .= "<tr><td width='520' style='padding-left:40px;'>SUDAH KONFIRMASI</td>"
+            . "<td width='150' style='text-align:right;'>{$conf1}</td>"
+            . "<td width='150' style='text-align:right;'>{$conf2}</td>"
+            . "<td width='150' style='text-align:right;'>{$totConf}</td></tr>";
+        $rows .= "<tr><td width='520' style='padding-left:40px;'>BELUM KONFIRMASI</td>"
+            . "<td width='150' style='text-align:right;'>{$pend1}</td>"
+            . "<td width='150' style='text-align:right;'>{$pend2}</td>"
+            . "<td width='150' style='text-align:right;'>{$totPend}</td></tr>";
+
+        $rows .= "<tr><td width='520' style='font-weight:bold;'>BOOKING &amp; INVITATION</td><td width='150'></td><td width='150'></td><td width='150'></td></tr>";
         $booking_list = isset($d['booking_list']) ? $d['booking_list'] : [];
         if (count($booking_list) === 0) {
-            $rows .= "<tr><td width='670' style='padding-left:40px;color:#777;'>TIDAK ADA BOOKING AKTIF</td>"
+            $rows .= "<tr><td width='520' style='padding-left:40px;color:#777;'>TIDAK ADA BOOKING AKTIF</td>"
+                . "<td width='150' style='text-align:right;color:#777;'>-</td>"
                 . "<td width='150' style='text-align:right;color:#777;'>-</td>"
                 . "<td width='150' style='text-align:right;color:#777;'>-</td></tr>";
         } else {
@@ -391,23 +407,27 @@ class Dashboard extends CI_Controller
                 $c1 = $is_f2 ? '' : (string) $seats;
                 $c2 = $is_f2 ? (string) $seats : '';
                 $rows .= "<tr>
-                    <td width='670' style='padding-left:40px;'>{$name}</td>
+                    <td width='520' style='padding-left:40px;'>{$name}</td>
                     <td width='150' style='text-align:right;'>{$c1}</td>
                     <td width='150' style='text-align:right;'>{$c2}</td>
+                    <td width='150' style='text-align:right;'>{$seats}</td>
                 </tr>";
             }
         }
 
-        $rows .= "<tr><td colspan='3' style='border-top:3px solid #343a40;padding:0;height:0;'></td></tr>";
-        $rows .= "<tr style='font-weight:bold;'><td width='670'>TOTAL KURSI</td>"
+        $rows .= "<tr><td colspan='4' style='border-top:3px solid #343a40;padding:0;height:0;'></td></tr>";
+        $rows .= "<tr style='font-weight:bold;'><td width='520'>TOTAL KURSI</td>"
             . "<td width='150' style='text-align:right;'>{$cap1}</td>"
-            . "<td width='150' style='text-align:right;'>{$cap2}</td></tr>";
-        $rows .= "<tr style='font-weight:bold;'><td width='670'>TOTAL TERISI</td>"
+            . "<td width='150' style='text-align:right;'>{$cap2}</td>"
+            . "<td width='150' style='text-align:right;'>{$totCap}</td></tr>";
+        $rows .= "<tr style='font-weight:bold;'><td width='520'>TOTAL TERISI</td>"
             . "<td width='150' style='text-align:right;'>{$used1}</td>"
-            . "<td width='150' style='text-align:right;'>{$used2}</td></tr>";
-        $rows .= "<tr style='font-weight:bold;'><td width='670'>SISA KURSI</td>"
+            . "<td width='150' style='text-align:right;'>{$used2}</td>"
+            . "<td width='150' style='text-align:right;'>{$totUsed}</td></tr>";
+        $rows .= "<tr style='font-weight:bold;'><td width='520'>SISA KURSI</td>"
             . "<td width='150' style='text-align:right;'>{$rem1}</td>"
-            . "<td width='150' style='text-align:right;'>{$rem2}</td></tr>";
+            . "<td width='150' style='text-align:right;'>{$rem2}</td>"
+            . "<td width='150' style='text-align:right;'>{$totRem}</td></tr>";
 
         $table = '<table border="0" width="970" class="tablerep">' . $rows . '</table>';
 

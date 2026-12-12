@@ -400,6 +400,16 @@ class Registration extends CI_Controller
         $this->respond($this->Registration_Model->data_get_deadline());
     }
 
+    /* Status GET untuk print — jangan pakai ?: '' ('0' itu falsy di PHP) */
+    private function _print_status()
+    {
+        $status = $this->input->get('status', true);
+        if ($status === null || $status === false) {
+            return '';
+        }
+        return (string) $status;
+    }
+
     private function print_params()
     {
         $search = $this->input->get('search', true);
@@ -501,8 +511,8 @@ class Registration extends CI_Controller
 			<tr>
                 <td class="headertd" width="140">No. HP</td>
                 <td class="headertd" width="330">Nama</td>
-                <td class="headertd" width="60" style="text-align:center;">Umur</td>
-                <td class="headertd" width="80" style="text-align:center;">Seat</td>
+                <td class="headertd" width="60">Umur</td>
+                <td class="headertd" width="80">Seat</td>
                 <td class="headertd" width="190">Terdaftar Pada</td>
                 <td class="headertd" width="170">Kode Pendaftaran</td>
             </tr>';
@@ -564,7 +574,7 @@ class Registration extends CI_Controller
         $result = $this->Registration_Model->data_list_print_people(
             $this->input->get('search', true) ?: '',
             $this->input->get('floor', true) ?: '',
-            $this->input->get('status', true) ?: '',
+            $this->_print_status(),
             $this->input->get('sort_by', true) ?: 'date',
             $this->input->get('sort_order', true) ?: 'desc'
         );
@@ -623,13 +633,13 @@ class Registration extends CI_Controller
 
         $params = $this->print_params();
 
-        /* Filter lantai wajib untuk print */
-        if ($params['floor'] !== '1' && $params['floor'] !== '2') {
-            show_error('Filter lantai wajib dipilih untuk print (Floor 1 atau Floor 2).', 400);
+        /* Lantai wajib kecuali "Print All Floors" (floor kosong, khusus Group) */
+        if ($params['floor'] !== '' && $params['floor'] !== '1' && $params['floor'] !== '2') {
+            show_error('Filter lantai tidak valid (Floor 1, Floor 2, atau All Floors).', 400);
             return;
         }
 
-        $this->log_activity('PRINT', 'Print group Floor ' . $params['floor']);
+        $this->log_activity('PRINT', 'Print group ' . ($params['floor'] === '' ? 'All Floors' : 'Floor ' . $params['floor']));
         $query_string = $this->print_query_string($params);
 
         $pages = site_url('activities/registration/data_printhtml_group' . (!empty($query_string) ? '?' . $query_string : ''));
@@ -663,7 +673,7 @@ class Registration extends CI_Controller
         $result = $this->Registration_Model->data_list_print_groups(
             $this->input->get('search', true) ?: '',
             $this->input->get('floor', true) ?: '',
-            $this->input->get('status', true) ?: '',
+            $this->_print_status(),
             $this->input->get('sort_by', true) ?: 'date',
             $this->input->get('sort_order', true) ?: 'desc'
         );
@@ -717,8 +727,8 @@ class Registration extends CI_Controller
             <tr valign='top'>
                 <td class='text' width='140'>{$cell_phone}</td>
                 <td class='text' width='330'{$indent}>{$name}</td>
-                <td class='text' width='60' style='text-align:center;'>{$age_cell}</td>
-                <td class='text' width='80' style='text-align:center;'>{$seat_cell}</td>
+                <td class='text' width='60'>{$age_cell}</td>
+                <td class='text' width='80'>{$seat_cell}</td>
                 <td class='text' width='190'>{$created_date}</td>
                 <td class='text' width='170'>{$code}</td>
             </tr>";
