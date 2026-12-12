@@ -131,7 +131,7 @@
                                 <option value="2">Floor 2</option>
                             </select>
                         </div>
-                        <div class="col-6 col-md-2 mb-2">
+                        <div class="col-6 col-md-3 mb-2">
                             <label class="mb-0">Status</label>
                             <select class="form-control form-control-sm" id="filterStatus">
                                 <option value="">All</option>
@@ -139,6 +139,14 @@
                                 <option value="1">Confirmed</option>
                                 <option value="2">Cancelled</option>
                             </select>
+                        </div>
+                        <div class="col-6 col-md-1 mb-2" id="ageMinWrap">
+                            <label class="mb-0">Age min</label>
+                            <input type="number" class="form-control form-control-sm" id="ageMin" min="0" max="120" placeholder="0" autocomplete="off">
+                        </div>
+                        <div class="col-6 col-md-1 mb-2" id="ageMaxWrap">
+                            <label class="mb-0">Age max</label>
+                            <input type="number" class="form-control form-control-sm" id="ageMax" min="0" max="120" placeholder="120" autocomplete="off">
                         </div>
                         <div class="col-6 col-md-1 mb-2">
                             <label class="mb-0">Show</label>
@@ -148,7 +156,7 @@
                                 <option value="50">50</option>
                             </select>
                         </div>
-                        <div class="col-md-3 mb-2">
+                        <div class="col-md-2 mb-2">
                             <label class="mb-0">&nbsp;</label>
                             <div class="d-flex justify-content-end">
                                 <button type="button" class="btn px-3 mr-1 btn-sm btn-secondary w-100" id="btnReset">
@@ -349,6 +357,50 @@
             </div>
         </div>
 
+        <!-- Modal Change Floor (Group) -->
+        <div class="modal fade" id="modalChangeFloor" tabindex="-1" role="dialog" aria-hidden="true">
+            <div class="modal-dialog">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title"><i class="fas fa-layer-group mr-1"></i> Change Floor</h5>
+                        <button type="button" class="close" data-dismiss="modal">
+                            <span>&times;</span>
+                        </button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="mb-2">
+                            <span class="text-muted">Registration:</span>
+                            <code id="cfCode" class="text-dark"></code>
+                            &mdash; currently <b id="cfCurrentFloor"></b>
+                        </div>
+                        <div class="mb-2">
+                            <span class="text-muted">Attendees:</span> <b id="cfPeople"></b>
+                            <small class="text-muted">(counts toward target floor quota)</small>
+                        </div>
+                        <div class="form-group mb-2">
+                            <label class="mb-0">Move to</label>
+                            <select class="form-control form-control-sm" id="cfTargetFloor">
+                                <option value="1">Floor 1</option>
+                                <option value="2">Floor 2</option>
+                            </select>
+                        </div>
+                        <div class="alert alert-info py-2 px-3 mb-0 text-sm" id="cfQuotaInfo">
+                            Loading quota...
+                        </div>
+                        <small class="text-muted d-block mt-2">
+                            <i class="fas fa-info-circle mr-1"></i> If any attendee already has a seat in Seating Layout, release it first — seats are bound to a floor.
+                        </small>
+                    </div>
+                    <div class="modal-footer py-2">
+                        <button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal">Close</button>
+                        <button type="button" class="btn btn-primary btn-sm" id="btnChangeFloorSubmit" disabled>
+                            <i class="fas fa-exchange-alt mr-1"></i> Change Floor
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- Modal Detail -->
         <div class="modal fade" id="modalDetail" tabindex="-1" role="dialog" aria-hidden="true">
             <div class="modal-dialog modal-lg">
@@ -425,6 +477,10 @@
             border-color: #6c757d;
             color: #fff;
         }
+
+        #ageMinWrap, #ageMaxWrap {
+            display: none;
+        }
     </style>
 
     <script>
@@ -441,6 +497,7 @@
                 addAttendee: '<?= site_url("activities/registration/data_add_attendee") ?>',
                 updateAttendee: '<?= site_url("activities/registration/data_update_attendee") ?>',
                 merge: '<?= site_url("activities/registration/data_merge") ?>',
+                changeFloor: '<?= site_url("activities/registration/data_change_floor") ?>',
                 capacity: '<?= site_url("activities/registration/data_capacity") ?>',
                 deadline: '<?= site_url("activities/registration/data_deadline") ?>'
             }
@@ -451,6 +508,8 @@
                 search: '',
                 floor: '',
                 status: '',
+                ageMin: '',
+                ageMax: '',
                 view: 'people',
                 sortBy: 'date',
                 sortOrder: 'desc'
@@ -618,6 +677,8 @@
                     ${thSort('phone', 'Phone')}
                     ${thSort('floor', 'Floor')}
                     ${thSort(people ? 'name' : 'attendees', people ? 'Name' : 'Attendees')}
+                    ${people ? thSort('age', 'Age', 'text-center', 'width:60px') : ''}
+                    ${people ? thSort('seat', 'Seat', 'text-right', 'width:70px') : ''}
                     ${thSort('status', 'Status', 'text-center')}
                     ${thSort('date', 'Date')}
                     <th class="text-right">Action</th>`)
@@ -633,6 +694,7 @@
                 $('#btnViewPeople').toggleClass('active', view === 'people')
                 $('#btnViewDupes').toggleClass('active', view === 'dupes')
                 $('#viewTitle').text(view === 'dupes' ? 'Duplicate Registrations' : 'Registration List')
+                $('#ageMinWrap, #ageMaxWrap').toggle(view === 'people')
                 clearMergeSelection()
                 updatePrintExport()
                 renderHead()
@@ -765,6 +827,8 @@
                         search: state.search,
                         floor: state.floor,
                         status: state.status,
+                        age_min: state.ageMin,
+                        age_max: state.ageMax,
                         sort_by: state.sortBy,
                         sort_order: state.sortOrder
                     },
@@ -786,7 +850,7 @@
                             const emptyMsg = state.view === 'dupes'
                                 ? 'No duplicate registrations found (same phone in 2+ codes)'
                                 : 'No data found'
-                            const cols = state.view === 'dupes' ? 5 : (state.view === 'group' ? 9 : 8)
+                            const cols = state.view === 'dupes' ? 5 : (state.view === 'group' ? 9 : 10)
                             tableBody.html(`<tr><td colspan="${cols}" class="text-center text-muted py-4">${emptyMsg}</td></tr>`)
                         } else if (state.view === 'dupes') {
                             tableBody.html(renderDupesRows(rows))
@@ -794,6 +858,9 @@
                             const html = rows.map((row) => {
                                 if (state.view === 'people') {
                                     const actions = renderPersonActions(row)
+                                    const seatHtml = (row.seat_number != null && row.seat_number !== '')
+                                        ? escapeHtml(row.seat_sec || row.seat_number)
+                                        : '<span class="text-muted">&mdash;</span>'
                                     return `
                                 <tr>
                                     <td class="d-none">${escapeHtml(row.attendeeid)}</td>
@@ -801,6 +868,8 @@
                                     <td>${escapeHtml(row.phone || '-')}</td>
                                     <td>${escapeHtml('Floor ' + row.floor)}</td>
                                     <td>${escapeHtml(upperName(row.name))}</td>
+                                    <td class="text-center">${row.age != null && row.age !== '' ? escapeHtml(row.age) : '-'}</td>
+                                    <td class="text-right text-nowrap">${seatHtml}</td>
                                     <td class="text-center">${statusBadge(row.status)}</td>
                                     <td class="text-nowrap">${escapeHtml(formatDate(row.created_date))}</td>
                                     <td class="text-right text-nowrap">${actions}</td>
@@ -810,6 +879,12 @@
                                 const actions = renderActions(row.registrationid)
                                 const rid = String(row.registrationid)
                                 const checked = selectedRegs.has(rid) ? 'checked' : ''
+                                const floorBtn = `
+                                    <button type="button" class="btn btn-xs btn-outline-secondary btn-change-floor" title="Change floor"
+                                        data-id="${escapeHtml(rid)}" data-floor="${escapeHtml(row.floor)}"
+                                        data-people="${escapeHtml(row.attendee_count)}" data-code="${escapeHtml(row.ref_code || '')}">
+                                        <i class="fas fa-layer-group"></i>
+                                    </button>`
                                 return `
                                 <tr>
                                     <td><input type="checkbox" class="row-check" data-id="${escapeHtml(rid)}"
@@ -828,7 +903,7 @@
                                     </td>
                                     <td class="text-center">${confirmedCount(row.confirmed_count, row.attendee_count)}</td>
                                     <td class="text-nowrap">${escapeHtml(formatDate(row.created_date))}</td>
-                                    <td class="text-right text-nowrap">${actions}</td>
+                                    <td class="text-right text-nowrap">${floorBtn}${actions}</td>
                                 </tr>`
                             }).join('')
                             tableBody.html(html)
@@ -897,6 +972,8 @@
                 state.search = $('#search').val().trim()
                 state.floor = $('#filterFloor').val()
                 state.status = $('#filterStatus').val()
+                state.ageMin = $('#ageMin').val()
+                state.ageMax = $('#ageMax').val()
                 state.perPage = parseInt($('#perPage').val(), 10) || 10
                 refresh()
             })
@@ -905,12 +982,16 @@
                 $('#search').val('')
                 $('#filterFloor').val('')
                 $('#filterStatus').val('')
+                $('#ageMin').val('')
+                $('#ageMax').val('')
                 $('#perPage').val('25')
                 state.page = 1
                 state.perPage = 25
                 state.search = ''
                 state.floor = ''
                 state.status = ''
+                state.ageMin = ''
+                state.ageMax = ''
                 refresh()
             })
 
@@ -958,18 +1039,18 @@
                         .attr('href', '<?= site_url('p/') ?>' + encodeURIComponent(d.ref_code))
                         .removeClass('d-none')
                 }
-                const seatBadge = (a) => {
-                    if (a.seat_number) return `<span class="badge badge-success">Seat ${a.seat_number}</span>`
-                    if (a.status == 1) return `<span class="badge badge-warning">No seat</span>`
-                    return `<span class="text-muted">&mdash;</span>`
+                const seatCell = (a) => {
+                    if (a.seat_number) return escapeHtml(a.seat_sec || a.seat_number)
+                    if (a.status == 1) return '<span class="text-muted">No seat</span>'
+                    return '<span class="text-muted">&mdash;</span>'
                 }
                 const rows = attendees.map((a, i) => `
                     <tr>
                         <td class="text-center text-muted" style="width:36px">${i + 1}</td>
                         <td>${escapeHtml(upperName(a.name))}</td>
                         <td class="text-right text-nowrap" style="width:70px">${escapeHtml(a.age)} yrs</td>
+                        <td class="text-right text-nowrap" style="width:70px">${seatCell(a)}</td>
                         <td class="text-center text-nowrap" style="width:90px">${statusBadge(a.status)}</td>
-                        <td class="text-center text-nowrap" style="width:80px">${seatBadge(a)}</td>
                         <td class="text-center text-nowrap" style="width:70px">
                             <button type="button" class="btn btn-xs btn-outline-secondary btn-att-edit" title="Edit"
                                 data-att="${escapeHtml(a.attendeeid)}" data-name="${escapeHtml(a.name)}" data-age="${escapeHtml(a.age)}">
@@ -1046,7 +1127,7 @@
 
                     <div class="table-responsive">
                         <table class="table table-sm table-striped table-bordered mb-0 text-sm">
-                            <thead><tr><th class="text-center" style="width:36px">#</th><th>Name</th><th class="text-right" style="width:70px">Age</th><th class="text-center" style="width:90px">Status</th><th class="text-center" style="width:80px">Seat</th><th class="text-center" style="width:70px">Action</th></tr></thead>
+                            <thead><tr><th class="text-center" style="width:36px">#</th><th>Name</th><th class="text-right" style="width:70px">Age</th><th class="text-right" style="width:70px">Seat</th><th class="text-center" style="width:90px">Status</th><th class="text-center" style="width:70px">Action</th></tr></thead>
                             <tbody>${rows || '<tr><td colspan="6" class="text-center text-muted py-3">No attendees yet</td></tr>'}</tbody>
                         </table>
                     </div>`)
@@ -1791,6 +1872,89 @@
                 })
             })
 
+            /* ===== Change Floor (Group view) ===== */
+            let cfRegId = null
+            let cfCurrentFloor = null
+            let cfPeople = 0
+
+            const refreshCfQuota = () => {
+                const target = parseInt($('#cfTargetFloor').val(), 10)
+                const $btn = $('#btnChangeFloorSubmit')
+                $btn.prop('disabled', true)
+                if (target === cfCurrentFloor) {
+                    $('#cfQuotaInfo').html('<i class="fas fa-info-circle mr-1"></i> Target is the same as current floor.')
+                    return
+                }
+                $.getJSON(endpoints.stats, {}, function (res) {
+                    if (!res.success || !res.data) return
+                    const f = (res.data.floors || []).find((x) => Number(x.floor) === target)
+                    if (!f) return
+                    const rem = Number(f.remaining || 0)
+                    const ok = rem >= cfPeople
+                    $('#cfQuotaInfo').html(
+                        '<b>Floor ' + target + ':</b> ' + rem + ' seat(s) remaining &mdash; need ' + cfPeople +
+                        (ok ? ' <span class="text-success font-weight-bold">(OK)</span>'
+                            : ' <span class="text-danger font-weight-bold">(not enough)</span>')
+                    )
+                    $btn.prop('disabled', !ok)
+                })
+            }
+
+            $(document).on('click', '.btn-change-floor', function () {
+                cfRegId = String($(this).data('id'))
+                cfCurrentFloor = parseInt($(this).data('floor'), 10)
+                cfPeople = parseInt($(this).data('people'), 10) || 0
+                $('#cfCode').text($(this).data('code') || ('#' + cfRegId))
+                $('#cfCurrentFloor').text('Floor ' + cfCurrentFloor)
+                $('#cfPeople').text(cfPeople)
+                $('#cfTargetFloor').val(cfCurrentFloor === 1 ? '2' : '1')
+                refreshCfQuota()
+                $('#modalChangeFloor').modal('show')
+            })
+
+            $('#cfTargetFloor').on('change', refreshCfQuota)
+
+            $('#btnChangeFloorSubmit').on('click', function () {
+                const target = parseInt($('#cfTargetFloor').val(), 10)
+                if (!cfRegId || !target || target === cfCurrentFloor) return
+
+                Swal.fire({
+                    title: 'Move ' + ($('#cfCode').text() || '') + ' to Floor ' + target + '?',
+                    html: cfPeople + ' attendee(s) will count toward Floor ' + target + ' quota.',
+                    icon: 'question',
+                    showCancelButton: true,
+                    confirmButtonText: 'Yes, change floor'
+                }).then(function (res) {
+                    if (!res.isConfirmed) return
+                    $.ajax({
+                        url: endpoints.changeFloor,
+                        type: 'POST',
+                        dataType: 'json',
+                        data: { registrationid: cfRegId, floor: target },
+                        beforeSend: function () {
+                            $.LoadingOverlay('show', { background: 'rgba(0, 0, 0, 0.25)' });
+                        },
+                        success: function (response) {
+                            if (!response.success) {
+                                Swal.fire('Error', response.message || 'Change floor failed', 'error')
+                                return
+                            }
+                            $('#modalChangeFloor').modal('hide')
+                            Swal.fire('Success', response.message || 'Floor changed', 'success')
+                            refresh()
+                        },
+                        complete: function () {
+                            $.LoadingOverlay('hide');
+                        },
+                        error: function (xhr) {
+                            console.error(xhr.responseText);
+                            Swal.fire('Error', 'Server error (' + xhr.status + ')', 'error')
+                        }
+                    })
+                })
+            })
+
+            $('#ageMinWrap, #ageMaxWrap').toggle(state.view === 'people')
             renderHead()
             refresh()
         })

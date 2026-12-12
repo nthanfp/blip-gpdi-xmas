@@ -127,7 +127,7 @@
             </div>
 
             <!-- Ringkasan -->
-            <div class="row">
+            <div class="row mt-3">
                 <div class="col-md-6 col-xl-3">
                     <a class="info-box-wrap text-dark" href="<?= site_url('activities/registration') ?>">
                         <div class="info-box shadow-sm">
@@ -216,12 +216,31 @@
                 </div>
             </div>
 
+            <!-- Grafik rentang umur -->
+            <div class="row mt-3">
+                <div class="col-12">
+                    <div class="card card-outline card-secondary dashboard-card">
+                        <div class="card-header">
+                            <h3 class="card-title"><i class="fas fa-chart-bar mr-1"></i>Registrations by Age Range</h3>
+                        </div>
+                        <div class="card-body chart-wrap">
+                            <canvas id="chartAge"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <!-- Chart & pendaftar terbaru -->
             <div class="row mt-3">
                 <div class="col-lg-7">
-                    <div class="card card-outline card-secondary dashboard-card">
+                    <div class="card card-outline card-secondary dashboard-card" data-card-widget="collapse">
                         <div class="card-header">
                             <h3 class="card-title"><i class="fas fa-chart-bar mr-1"></i>Registrations — Last 30 Days</h3>
+                            <div class="card-tools">
+                                <button type="button" class="btn btn-tool" data-card-widget="collapse" title="Collapse/expand">
+                                    <i class="fas fa-minus"></i>
+                                </button>
+                            </div>
                         </div>
                         <div class="card-body chart-wrap">
                             <canvas id="chartDaily"></canvas>
@@ -229,11 +248,14 @@
                     </div>
                 </div>
                 <div class="col-lg-5">
-                    <div class="card card-outline card-secondary dashboard-card">
+                    <div class="card card-outline card-secondary dashboard-card" data-card-widget="collapse">
                         <div class="card-header">
                             <h3 class="card-title"><i class="fas fa-clock mr-1"></i>Latest Registrations</h3>
                             <div class="card-tools">
-                                <a href="<?= site_url('activities/registration') ?>">View all</a>
+                                <a href="<?= site_url('activities/registration') ?>" class="mr-2">View all</a>
+                                <button type="button" class="btn btn-tool" data-card-widget="collapse" title="Collapse/expand">
+                                    <i class="fas fa-minus"></i>
+                                </button>
                             </div>
                         </div>
                         <div class="card-body p-0">
@@ -260,15 +282,18 @@
                 </div>
             </div>
 
-            <!-- Tabel Rekap -->
+            <!-- Tabel Rekap (collapsible) -->
             <div class="row mt-3">
                 <div class="col-12">
-                    <div class="card card-outline card-secondary dashboard-card">
+                    <div class="card card-outline card-secondary dashboard-card" data-card-widget="collapse">
                         <div class="card-header">
                             <h3 class="card-title"><i class="fas fa-clipboard-list mr-1"></i>Rekap Data Pendaftaran Natal 2026</h3>
                             <div class="card-tools">
-                                <button type="button" class="btn btn-sm btn-outline-secondary" id="btnPrintRekap">
-                                    <i class="fas fa-print"></i> Print
+                                <button type="button" class="btn btn-xs btn-outline-secondary mr-1" id="btnPrintRekap">
+                                    <i class="fas fa-print"></i>
+                                </button>
+                                <button type="button" class="btn btn-tool" data-card-widget="collapse" title="Collapse/expand">
+                                    <i class="fas fa-minus"></i>
                                 </button>
                             </div>
                         </div>
@@ -284,6 +309,65 @@
                                     </thead>
                                     <tbody id="rekapBody">
                                         <tr><td colspan="3" class="text-center text-muted py-4">Loading...</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Downloads (paling bawah) -->
+            <div class="row mt-3">
+                <div class="col-12">
+                    <div class="card card-outline card-secondary dashboard-card">
+                        <div class="card-header">
+                            <h3 class="card-title"><i class="fas fa-download mr-1"></i>Downloads</h3>
+                        </div>
+                        <div class="card-body p-0">
+                            <div class="table-responsive">
+                                <table class="table table-sm table-striped mb-0">
+                                    <thead>
+                                        <tr>
+                                            <th style="width:40px;"></th>
+                                            <th>File</th>
+                                            <th class="text-muted d-none d-md-table-cell">Description</th>
+                                            <th class="text-right" style="width:90px;">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr>
+                                            <td class="text-center"><i class="fas fa-address-card text-primary"></i></td>
+                                            <td><b>Kontak VCF</b> <small class="text-muted">(.vcf)</small></td>
+                                            <td class="text-muted d-none d-md-table-cell">Import ke Android / Google Contacts</td>
+                                            <td class="text-right">
+                                                <a class="btn btn-xs btn-outline-primary" href="<?= site_url('activities/dashboard/data_export_contacts?format=vcf') ?>" title="Download"><i class="fas fa-download"></i> Download</a>
+                                            </td>
+                                        </tr>
+                                        <tr>
+                                            <td class="text-center"><i class="fas fa-file-csv text-primary"></i></td>
+                                            <td><b>Kontak CSV</b> <small class="text-muted">(.csv)</small></td>
+                                            <td class="text-muted d-none d-md-table-cell">Import via Google Contacts</td>
+                                            <td class="text-right">
+                                                <a class="btn btn-xs btn-outline-primary" href="<?= site_url('activities/dashboard/data_export_contacts?format=csv') ?>" title="Download"><i class="fas fa-download"></i> Download</a>
+                                            </td>
+                                        </tr>
+                                        <tr>
+                                            <td class="text-center"><i class="fab fa-whatsapp text-success"></i></td>
+                                            <td><b>WA Confirm</b> <small class="text-muted">(.csv)</small></td>
+                                            <td class="text-muted d-none d-md-table-cell">name, phone, message — konfirmasi hari-H</td>
+                                            <td class="text-right">
+                                                <a class="btn btn-xs btn-outline-success" href="<?= site_url('activities/dashboard/data_export_contacts?format=wa') ?>" title="Download"><i class="fas fa-download"></i> Download</a>
+                                            </td>
+                                        </tr>
+                                        <tr>
+                                            <td class="text-center"><i class="fas fa-file-alt text-secondary"></i></td>
+                                            <td><b>CSV Template</b> <small class="text-muted">(.csv)</small></td>
+                                            <td class="text-muted d-none d-md-table-cell">Format contoh untuk tool WA</td>
+                                            <td class="text-right">
+                                                <a class="btn btn-xs btn-outline-secondary" href="<?= site_url('activities/dashboard/data_export_contacts?format=template') ?>" title="Download"><i class="fas fa-download"></i> Download</a>
+                                            </td>
+                                        </tr>
                                     </tbody>
                                 </table>
                             </div>
@@ -401,6 +485,48 @@
             }
 
             let dailyChart = null
+            let ageChart = null
+
+            const renderAgeChart = (ranges) => {
+                const list = ranges || []
+                const ctx = document.getElementById('chartAge').getContext('2d')
+                if (ageChart) ageChart.destroy()
+                ageChart = new Chart(ctx, {
+                    type: 'bar',
+                    data: {
+                        labels: list.map(r => r.label),
+                        datasets: [{
+                            label: 'Attendees',
+                            data: list.map(r => Number(r.count || 0)),
+                            backgroundColor: 'rgba(13, 110, 253, 0.7)',
+                            hoverBackgroundColor: 'rgba(13, 110, 253, 0.95)',
+                            borderWidth: 0
+                        }]
+                    },
+                    options: {
+                        legend: { display: false },
+                        title: { display: false },
+                        maintainAspectRatio: false,
+                        scales: {
+                            xAxes: [{
+                                gridLines: { display: false },
+                                ticks: { maxRotation: 0, autoSkip: false, fontColor: '#6c757d' },
+                                barPercentage: 0.7,
+                                categoryPercentage: 0.8
+                            }],
+                            yAxes: [{
+                                ticks: { beginAtZero: true, precision: 0, fontColor: '#6c757d', suggestedMin: 0 },
+                                gridLines: { color: 'rgba(0, 0, 0, 0.06)' }
+                            }]
+                        },
+                        tooltips: {
+                            callbacks: {
+                                label: (item) => ` ${item.yLabel} attendee(s)`
+                            }
+                        }
+                    }
+                })
+            }
 
             const renderChart = (daily) => {
                 const { labels, keys } = last30Labels()
@@ -578,8 +704,16 @@
 
                         renderSeating(d.seating, floors)
                         renderChart(d.daily || {})
+                        renderAgeChart(d.age_ranges || [])
                         renderLatest(d.latest)
                         renderRekap(d)
+
+                        /* Auto-minimize setelah chart/render siap (canvas harus sudah punya ukuran) */
+                        $('.card[data-card-widget="collapse"]').each(function () {
+                            if (!$(this).hasClass('collapsed')) {
+                                $(this).CardWidget('collapse')
+                            }
+                        })
 
                         const dupes = Number(d.dupes || 0)
                         if (dupes > 0) {
@@ -597,7 +731,8 @@
                 })
             }
 
-            $('#btnPrintRekap').on('click', function () {
+            $('#btnPrintRekap').on('click', function (e) {
+                e.stopPropagation()
                 window.open('<?= site_url("activities/dashboard/data_print") ?>', '_blank', 'noopener,noreferrer')
             })
 

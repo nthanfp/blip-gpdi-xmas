@@ -94,6 +94,39 @@ class Dashboard_Model extends CI_Model
             $daily[$r->d] = (int) $r->c;
         }
 
+        /* Pendaftar per rentang umur (attendee status<>2) */
+        $age_ranges = [];
+        $age_labels = ['0–5', '6–12', '13–17', '18–25', '26–35', '36–50', '51–65', '66+'];
+        if ($this->db->field_exists('age', $this->_attendee)) {
+            $rows = $this->db->query(
+                'SELECT CASE
+                    WHEN a.age IS NULL OR a.age = 0 THEN 0
+                    WHEN a.age <= 5 THEN 1
+                    WHEN a.age <= 12 THEN 2
+                    WHEN a.age <= 17 THEN 3
+                    WHEN a.age <= 25 THEN 4
+                    WHEN a.age <= 35 THEN 5
+                    WHEN a.age <= 50 THEN 6
+                    WHEN a.age <= 65 THEN 7
+                    ELSE 8
+                 END AS bucket, COUNT(*) AS c
+                 FROM ' . $this->_attendee . ' a
+                 JOIN ' . $this->_registration . ' r ON r.registrationid = a.registrationid
+                 WHERE a.status <> 2 AND r.status <> 2
+                 GROUP BY bucket
+                 ORDER BY bucket'
+            )->result();
+            $byBucket = [];
+            foreach ($rows as $r) {
+                $byBucket[(int) $r->bucket] = (int) $r->c;
+            }
+            /* bucket 0 = unknown/0 → label khusus */
+            foreach ($age_labels as $i => $lab) {
+                $age_ranges[] = ['label' => $lab, 'count' => $byBucket[$i + 1] ?? 0];
+            }
+            array_unshift($age_ranges, ['label' => 'N/A', 'count' => $byBucket[0] ?? 0]);
+        }
+
         /*10 pendaftar terbaru */
         $latest = $this->db->query(
             'SELECT r.registrationid, r.ref_code, r.floor, r.status, r.created_date,
@@ -155,6 +188,7 @@ class Dashboard_Model extends CI_Model
                 'booking_list' => $booking_list,
                 'seating' => array_values($seating),
                 'daily' => $daily,
+                'age_ranges' => $age_ranges,
                 'latest' => $latest_out,
                 'dupes' => $dupes,
             ],

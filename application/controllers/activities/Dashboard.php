@@ -76,6 +76,229 @@ class Dashboard extends CI_Controller
         topdf($pages, $head, 20, 0, 0, 0, $username);
     }
 
+    /* Export kontak pendaftar → vCard (.vcf) atau CSV — untuk import ke Android/Google Contacts.
+       Nama: "GLORY26 - {NAME}" — NAME caps, maks 2 kata penuh, sisanya inisial (NATHANAEL FERRY P R). */
+    public function data_export_contacts()
+    {
+        if (!$this->guard_menu_access(108, 'export')) {
+            return;
+        }
+
+        $this->load->helper('download');
+
+        $format = strtolower((string) ($this->input->get('format', true) ?: 'vcf'));
+        if (!in_array($format, ['vcf', 'csv', 'wa', 'template'], true)) {
+            $format = 'vcf';
+        }
+
+        /* Template CSV (name,phone,message) — contoh baris untuk tool WA */
+        if ($format === 'template') {
+            $tpl = "name,phone,message\n"
+                . '"Budi Santoso","6281234567890","Halo Bpk/Ibu,\\n\\nKami dari Panitia Natal GPdI Kopo Permai...\\n\\nSalam,\\nTuhan Yesus Memberkati"' . "\n";
+            force_download('wa_template_glory26.csv', $tpl);
+            return;
+        }
+
+        /* WA confirm: per no HP digabung semua kode registrasi → 1 baris, 1 pesan */
+        if ($format === 'wa') {
+            $out = $this->_export_wa_csv();
+            force_download('wa_confirm_glory26.csv', $out);
+            return;
+        }
+
+        $rows = $this->db->query(
+            "SELECT r.phone,
+                    (SELECT a.name FROM act_xmas_attendee a
+                      WHERE a.registrationid = r.registrationid AND a.status <> 2
+                      ORDER BY a.is_primary DESC, a.attendeeid ASC
+                      LIMIT 1) AS name
+             FROM act_xmas_registration r
+             WHERE r.status <> 2 AND r.phone <> ''
+             ORDER BY r.registrationid DESC"
+        )->result();
+
+        $seen = [];
+        $contacts = [];
+        foreach ($rows as $row) {
+            $phone = $this->_normalize_phone($row->phone);
+            if ($phone === '' || isset($seen[$phone])) {
+                continue;
+            }
+            $seen[$phone] = true;
+            $contacts[] = [
+                'name' => $this->_contact_name($row->name),
+                'phone' => $phone,
+            ];
+        }
+
+        if ($format === 'csv') {
+            $out = "Name,Phone\n";
+            foreach ($contacts as $c) {
+                $out .= '"' . str_replace('"', '""', $c['name']) . '","' . $c['phone'] . "\"\n";
+            }
+            $filename = 'contacts_glory26.csv';
+            $mime = 'text/csv; charset=utf-8';
+        } else {
+            $out = '';
+            foreach ($contacts as $c) {
+                $out .= "BEGIN:VCARD\r\n"
+                    . "VERSION:3.0\r\n"
+                    . "N:;;" . $c['name'] . ";;\r\n"
+                    . "FN:" . $c['name'] . "\r\n"
+                    . "TEL;TYPE=CELL:" . $c['phone'] . "\r\n"
+                    . "END:VCARD\r\n";
+            }
+            $filename = 'contacts_glory26.vcf';
+            $mime = 'text/vcard; charset=utf-8';
+        }
+
+        force_download($filename, $out);
+    }
+
+    /* "Nathanael Ferry Pratama Rudhi" → "GLORY26 - NATHANAEL FERRY P R"
+       â‰¤2 kata: full uppercase; >2: 2 kata pertama + inisial sisanya. */
+    private function _contact_name($name)
+    {
+        $words = preg_split('/\s+/', trim((string) $name));
+        $words = array_values(array_filter($words, function ($w) {
+            return $w !== '';
+        }));
+
+        if (!$words) {
+            return 'GLORY26 - TANPA NAMA';
+        }
+
+        if (count($words) <= 2) {
+            $n = strtoupper(implode(' ', $words));
+        } else {
+            $n = strtoupper($words[0] . ' ' . $words[1]);
+            for ($i = 2; $i < count($words); $i++) {
+                $n .= ' ' . strtoupper(substr($words[$i], 0, 1));
+            }
+        }
+
+        return 'GLORY26 - ' . $n;
+    }
+
+    private function _normalize_phone($phone)
+    {
+        $n = preg_replace('/\D/', '', (string) $phone);
+        if ($n === '') {
+            return '';
+        }
+        if (substr($n, 0, 1) === '0') {
+            $n = '62' . substr($n, 1);
+        } elseif (substr($n, 0, 1) === '8') {
+            $n = '62' . $n;
+        }
+        return $n;
+    }
+
+    /* CSV name,phone,message — konfirmasi kehadiran hari-H.
+       1 no HP dengan >1 kode registrasi disatukan dalam 1 pesan.
+       Baris baru = literal \n (parser eksternal mengonversi ke newline). */
+    private function _export_wa_csv()
+    {
+        $rows = $this->db->query(
+            "SELECT r.registrationid, r.phone, r.ref_code, a.name, a.is_primary
+             FROM act_xmas_registration r
+             JOIN act_xmas_attendee a ON a.registrationid = r.registrationid AND a.status <> 2
+             WHERE r.status <> 2 AND r.phone <> ''
+             ORDER BY r.created_date ASC, r.registrationid ASC, a.is_primary DESC, a.attendeeid ASC"
+        )->result();
+
+        $byPhone = [];
+        foreach ($rows as $row) {
+            $phone = $this->_normalize_phone($row->phone);
+            if ($phone === '') {
+                continue;
+            }
+            if (!isset($byPhone[$phone])) {
+                $byPhone[$phone] = ['greet' => '', 'regs' => []];
+            }
+            $rid = (int) $row->registrationid;
+            if (!isset($byPhone[$phone]['regs'][$rid])) {
+                $byPhone[$phone]['regs'][$rid] = [
+                    'code' => trim((string) $row->ref_code),
+                    'names' => [],
+                ];
+            }
+            $nm = trim((string) $row->name);
+            if ($nm !== '') {
+                $byPhone[$phone]['regs'][$rid]['names'][] = $nm;
+            }
+            if ($byPhone[$phone]['greet'] === '' && (int) $row->is_primary === 1 && $nm !== '') {
+                $byPhone[$phone]['greet'] = $nm;
+            }
+        }
+
+        $out = "name,phone,message\n";
+        foreach ($byPhone as $phone => $g) {
+            $regs = $g['regs'];
+            if (!$regs) {
+                continue;
+            }
+            /* Greeting: nama parent pertama; fallback nama pertama; fallback "Hadirin" */
+            $greet = $g['greet'];
+            if ($greet === '') {
+                foreach ($regs as $r) {
+                    if (!empty($r['names'][0])) {
+                        $greet = $r['names'][0];
+                        break;
+                    }
+                }
+            }
+            if ($greet === '') {
+                $greet = 'Hadirin';
+            }
+
+            /* 1 kode  → "Kode XXXX daftarnya sebagai berikut:" + nama 1 baris/orang
+               >1 kode → "1. Nama1, Nama2 (KODE)" per kode */
+            if (count($regs) === 1) {
+                $r = reset($regs);
+                $code = $r['code'] !== '' ? $r['code'] : '-';
+                $block = 'Berikut daftar pendaftaran Kode *' . $code . '* atas nama Bapak/Ibu:';
+                $i = 1;
+                if ($r['names']) {
+                    foreach ($r['names'] as $nm) {
+                        $block .= '\n' . $i . '. ' . $nm;
+                        $i++;
+                    }
+                } else {
+                    $block .= '\n1. -';
+                }
+                $list = $block;
+            } else {
+                $lines = [];
+                $i = 1;
+                foreach ($regs as $r) {
+                    $names = $r['names'] ? implode(', ', $r['names']) : '-';
+                    $code = $r['code'] !== '' ? $r['code'] : '-';
+                    $lines[] = $i . '. ' . $names . ' (' . $code . ')';
+                    $i++;
+                }
+                $list = 'Berikut daftar pendaftaran atas nama Bapak/Ibu:\n' . implode('\n', $lines);
+            }
+
+            $message = 'Halo Bpk/Ibu,\n\n'
+                . 'Kami dari Panitia Natal GPdI Kopo Permai menginformasikan bahwa acara Perayaan Natal akan dilaksanakan pada Minggu, 20 Desember 2026 pukul 17.00 WIB.\n\n'
+                . $list . '\n\n'
+                . 'Mohon konfirmasi kehadiran Bapak/Ibu diwajibkan dengan membalas: *HADIR* atau *TIDAK HADIR*.\n\n'
+                . 'Atas perhatian dan konfirmasi Bapak/Ibu, kami ucapkan terima kasih.\n'
+                . 'Tuhan Yesus Memberkati';
+
+            /* name = nama sapaan (plain), dipakai tool WA sebagai merge tag */
+            $nameCol = $greet;
+            $out .= '"'
+                . str_replace('"', '""', $nameCol) . '","'
+                . $phone . '","'
+                . str_replace('"', '""', $message)
+                . "\"\n";
+        }
+
+        return $out;
+    }
+
     public function data_printhead()
     {
         if (!$this->guard_menu_access(108, 'print')) {

@@ -95,14 +95,26 @@ class Booking extends CI_Controller
         if (!in_array((string) $status, ['0', '1'], true)) {
             $status = '0';
         }
+        $tag = $this->input->post('tag', true) ?: $this->input->get('tag', true) ?: '';
+        $sort_by = $this->input->post('sort_by', true) ?: $this->input->get('sort_by', true) ?: 'tag';
+        $sort_order = $this->input->post('sort_order', true) ?: $this->input->get('sort_order', true) ?: 'asc';
 
-        $result = $this->Booking_Model->data_list($page, $per_page, $search, $floor, (string) $status);
+        $result = $this->Booking_Model->data_list($page, $per_page, $search, $floor, (string) $status, (string) $tag, (string) $sort_by, (string) $sort_order);
         $this->respond([
             'success' => $result['success'],
             'message' => $result['message'],
             'data' => $result['data'],
             'pagination' => $result['pagination']
         ]);
+    }
+
+    /* Daftar tag unik untuk filter */
+    public function data_tags()
+    {
+        if (!$this->guard_menu_access('view')) {
+            return;
+        }
+        $this->respond($this->Booking_Model->data_tags());
     }
 
     public function data_stats()
@@ -141,6 +153,7 @@ class Booking extends CI_Controller
             'type' => $this->input->post('type', true),
             'max_responses' => $this->input->post('max_responses', true),
             'keterangan' => $this->input->post('keterangan', true),
+            'tag' => $this->input->post('tag', true),
             'status' => $this->input->post('status', true)
         ];
 
@@ -201,6 +214,7 @@ class Booking extends CI_Controller
             'type' => $this->input->post('type', true),
             'max_responses' => $this->input->post('max_responses', true),
             'keterangan' => $this->input->post('keterangan', true),
+            'tag' => $this->input->post('tag', true),
             'status' => $this->input->post('status', true)
         ];
 
@@ -343,5 +357,174 @@ class Booking extends CI_Controller
             $this->log_activity('DELETE', 'Clear attendance booking #' . $bookingid . ' ' . $name);
         }
         $this->respond($result);
+    }
+
+    /* ===== Print / Export (pola sama dengan Registration) ===== */
+
+    private function print_params()
+    {
+        $search = $this->input->get('search', true);
+        $floor = $this->input->get('floor', true);
+        $status = $this->input->get('status', true);
+        $tag = $this->input->get('tag', true);
+        $sort_by = $this->input->get('sort_by', true);
+        $sort_order = $this->input->get('sort_order', true);
+
+        return [
+            'search' => $search === null ? '' : $search,
+            'floor' => $floor === null ? '' : $floor,
+            'status' => $status === null ? '' : (string) $status,
+            'tag' => $tag === null ? '' : $tag,
+            'sort_by' => ($sort_by === null || $sort_by === '') ? 'tag' : $sort_by,
+            'sort_order' => ($sort_order === null || $sort_order === '') ? 'asc' : $sort_order,
+        ];
+    }
+
+    private function print_query_string(array $params)
+    {
+        $parts = [];
+        foreach (['search', 'floor', 'status', 'tag', 'sort_by', 'sort_order'] as $k) {
+            if ($params[$k] !== '') {
+                $parts[] = $k . '=' . urlencode($params[$k]);
+            }
+        }
+        return implode('&', $parts);
+    }
+
+    private function print_title()
+    {
+        $floor = $this->input->get('floor', true);
+        if ($floor === '1' || $floor === '2') {
+            return 'Daftar Booking & Invitation - Lantai ' . $floor;
+        }
+        return 'Daftar Booking & Invitation';
+    }
+
+    /* Header kolom print. Total lebar 970. */
+    private function print_header_row()
+    {
+        return '
+			<tr>
+                <td class="headertd" width="50">No.</td>
+                <td class="headertd" width="90">Lantai</td>
+                <td class="headertd" width="80">Kursi</td>
+                <td class="headertd" width="550">Name</td>
+                <td class="headertd" width="200">Tag</td>
+            </tr>';
+    }
+
+    private function format_print_date($value)
+    {
+        if (empty($value)) {
+            return '-';
+        }
+        $ts = strtotime($value);
+        if ($ts === false) {
+            return '-';
+        }
+        $months = [1 => 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+        $m = (int) date('n', $ts);
+        return date('d', $ts) . ' ' . $months[$m] . ' ' . date('Y', $ts) . ' · ' . date('H:i', $ts);
+    }
+
+    public function data_print()
+    {
+        if (!$this->guard_menu_access('print')) {
+            return;
+        }
+
+        $params = $this->print_params();
+        $this->log_activity('PRINT', 'Print booking' . ($params['floor'] !== '' ? ' Floor ' . $params['floor'] : ''));
+        $query_string = $this->print_query_string($params);
+
+        $pages = site_url('activities/booking/data_printhtml' . (!empty($query_string) ? '?' . $query_string : ''));
+        $head = site_url('activities/booking/data_printhead' . (!empty($query_string) ? '?' . $query_string : ''));
+        $current_user = $this->Auth_Model->current_user();
+        $username = $current_user ? $current_user->username : 'Unknown';
+        topdf($pages, $head, 20, 0, 0, 0, $username);
+    }
+
+    public function data_printhead()
+    {
+        if (!$this->guard_menu_access('print')) {
+            return;
+        }
+
+        $table = '<table border="0" width="970" class="tablerep">' . $this->print_header_row() . '</table>';
+
+        $data['title'] = $this->print_title();
+        $data['table'] = $table;
+
+        $this->load->view('act/act_common_head', $data);
+    }
+
+    public function data_printhtml($filename = '', $ex = 0)
+    {
+        $subperm = ((int) $ex === 1) ? 'export' : 'print';
+        if (!$this->guard_menu_access($subperm)) {
+            return;
+        }
+
+        $params = $this->print_params();
+        $result = $this->Booking_Model->data_list_print(
+            $params['search'],
+            $params['floor'],
+            $params['status'],
+            $params['tag'],
+            $params['sort_by'],
+            $params['sort_order']
+        );
+
+        if (!$result['success']) {
+            show_error($result['message']);
+            return;
+        }
+
+        if ((int) $ex === 1) {
+            $this->log_activity('EXPORT', 'Export booking' . ($params['floor'] !== '' ? ' Floor ' . $params['floor'] : ''));
+        }
+
+        $rows = isset($result['data']) ? $result['data'] : [];
+        $table = '<table border="0" width="970" class="tablerep">';
+
+        if ((int) $ex === 1) {
+            $table .= $this->print_header_row();
+        }
+
+        $e = function ($v) {
+            return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+        };
+
+        $no = 1;
+        foreach ($rows as $row) {
+            $floor = isset($row->floor) ? ((int) $row->floor === 2 ? 'Lantai 2' : 'Lantai 1') : '-';
+            $seats = (int) $row->seats;
+            $has_type = isset($row->type) && $row->type === 'public';
+            $maxr = isset($row->max_responses) ? (int) $row->max_responses : 0;
+            if ($has_type && $maxr > 0) {
+                $seats = $seats . ' × ' . $maxr . ' = ' . ((int) $row->seats * $maxr);
+            }
+            $name = $e($row->name);
+            $tag = $e($row->tag !== null && $row->tag !== '' ? $row->tag : '-');
+
+            $table .= "
+            <tr valign='top'>
+                <td class='text' width='50'>{$no}</td>
+                <td class='text' width='90'>{$floor}</td>
+                <td class='text' width='80'>{$seats}</td>
+                <td class='text' width='550'>{$name}</td>
+                <td class='text' width='200'>{$tag}</td>
+            </tr>";
+            $no++;
+        }
+
+        $table .= '</table>';
+
+        $output['title'] = $this->print_title();
+        $output['table'] = $table;
+        $output['ex'] = (int) $ex;
+        $output['filename'] = $filename;
+
+        $this->load->view('act/common_print', $output);
     }
 }

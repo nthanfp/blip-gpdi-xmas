@@ -117,10 +117,12 @@ class Registration extends CI_Controller
         $search = $this->input->post('search', true) ?: $this->input->get('search', true) ?: '';
         $floor = $this->input->post('floor', true) ?: $this->input->get('floor', true) ?: '';
         $status = $this->input->post('status', true) ?: $this->input->get('status', true) ?: '';
+        $age_min = $this->input->post('age_min', true) ?: $this->input->get('age_min', true) ?: '';
+        $age_max = $this->input->post('age_max', true) ?: $this->input->get('age_max', true) ?: '';
         $sort_by = $this->input->post('sort_by', true) ?: $this->input->get('sort_by', true) ?: 'date';
         $sort_order = $this->input->post('sort_order', true) ?: $this->input->get('sort_order', true) ?: 'desc';
 
-        $result = $this->Registration_Model->data_list_people($page, $per_page, $search, $floor, $status, $sort_by, $sort_order);
+        $result = $this->Registration_Model->data_list_people($page, $per_page, $search, $floor, $status, $sort_by, $sort_order, $age_min, $age_max);
         $this->respond($result);
     }
 
@@ -310,6 +312,30 @@ class Registration extends CI_Controller
         $this->respond($result);
     }
 
+    public function data_change_floor()
+    {
+        if (!$this->guard_menu_access($this->_menuid, 'update')) {
+            return;
+        }
+
+        $id = $this->input->post('registrationid', true);
+        $floor = $this->input->post('floor', true);
+
+        if (!$id || $floor === null || $floor === '') {
+            $this->respond(['success' => false, 'message' => 'Registration and target floor are required']);
+            return;
+        }
+
+        $refRow = $this->db->get_where('act_xmas_registration', ['registrationid' => (int) $id])->row();
+        $ref = $refRow ? $refRow->ref_code : ('#' . (int) $id);
+
+        $result = $this->Registration_Model->data_change_floor($id, $floor);
+        if (!empty($result['success'])) {
+            $this->log_activity('EDIT', 'Change floor of registration ' . $ref . ' to Floor ' . (int) $floor);
+        }
+        $this->respond($result);
+    }
+
     public function data_capacity()
     {
         if (!$this->guard_menu_access($this->_menuid, 'update')) {
@@ -455,9 +481,11 @@ class Registration extends CI_Controller
 
         return '
 			<tr>
-                <td class="headertd" width="150">No. HP</td>
-                <td class="headertd" width="440">Nama</td>
-                <td class="headertd" width="210">Terdaftar Pada</td>
+                <td class="headertd" width="140">No. HP</td>
+                <td class="headertd" width="330">Nama</td>
+                <td class="headertd" width="60" style="text-align:center;">Umur</td>
+                <td class="headertd" width="80" style="text-align:center;">Seat</td>
+                <td class="headertd" width="190">Terdaftar Pada</td>
                 <td class="headertd" width="170">Kode Pendaftaran</td>
             </tr>';
     }
@@ -634,16 +662,29 @@ class Registration extends CI_Controller
             $table .= $this->print_header_row(false);
         }
 
+        $sec_maps = [];
         foreach ($rows as $row) {
-            $attendees = !empty($row->attendees) ? $row->attendees : ['-'];
+            $attendees = !empty($row->attendees) ? $row->attendees : [(object) ['name' => '-', 'age' => null, 'seat_number' => null]];
             $phone_raw = trim((string) $row->phone);
             $phone = htmlspecialchars($phone_raw !== '' ? $phone_raw : '-', ENT_QUOTES, 'UTF-8');
             $created_date = htmlspecialchars($this->format_registered_date($row->created_date), ENT_QUOTES, 'UTF-8');
             $code = $this->print_code_cell($row->ref_code);
             $has_children = count($attendees) > 1;
+            $fid = (int) $row->floor;
+            if (!isset($sec_maps[$fid])) {
+                $sec_maps[$fid] = $this->Registration_Model->seat_sec_map($fid);
+            }
 
-            foreach ($attendees as $idx => $attendee) {
-                $name = $this->print_name($attendee);
+            foreach ($attendees as $idx => $att) {
+                $name = $this->print_name(is_object($att) ? $att->name : $att);
+                $age = (is_object($att) && $att->age !== null && $att->age !== '') ? (int) $att->age : '-';
+                $seat_no = (is_object($att) && $att->seat_number !== null && $att->seat_number !== '') ? (int) $att->seat_number : null;
+                $seat_label = '-';
+                if ($seat_no !== null) {
+                    $seat_label = $sec_maps[$fid][$seat_no] ?? (string) $seat_no;
+                }
+                $seat_cell = htmlspecialchars($seat_label, ENT_QUOTES, 'UTF-8');
+                $age_cell = htmlspecialchars((string) $age, ENT_QUOTES, 'UTF-8');
 
                 /* Tanpa kolom No.; no HP hanya di parent/orang ke-1.
                    Parent yang punya anak: nama bold. Anak: nama indent maju, tanggal & kode tetap tiap baris. */
@@ -656,9 +697,11 @@ class Registration extends CI_Controller
 
                 $table .= "
             <tr valign='top'>
-                <td class='text' width='150'>{$cell_phone}</td>
-                <td class='text' width='440'{$indent}>{$name}</td>
-                <td class='text' width='210'>{$created_date}</td>
+                <td class='text' width='140'>{$cell_phone}</td>
+                <td class='text' width='330'{$indent}>{$name}</td>
+                <td class='text' width='60' style='text-align:center;'>{$age_cell}</td>
+                <td class='text' width='80' style='text-align:center;'>{$seat_cell}</td>
+                <td class='text' width='190'>{$created_date}</td>
                 <td class='text' width='170'>{$code}</td>
             </tr>";
             }

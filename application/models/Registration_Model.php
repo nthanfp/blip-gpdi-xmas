@@ -4,6 +4,69 @@ class Registration_Model extends CI_Model
 {
     private $_table = 'act_xmas_registration';
     private $_attendee = 'act_xmas_attendee';
+    private static $_sec_cache = [];
+
+    /* Peta seat_number -> kode sekunder (A1, B2, …) — meniru logika seating_render_rows di layout.php */
+    public function seat_sec_map($floor_id)
+    {
+        $floor_id = (int) $floor_id;
+        if ($floor_id <= 0) {
+            return [];
+        }
+        if (isset(self::$_sec_cache[$floor_id])) {
+            return self::$_sec_cache[$floor_id];
+        }
+
+        $map = [];
+        $letter_offset = ($floor_id === 2) ? 6 : 0; /* floor1 A–D; floor2 G–I, row no_aisle = J */
+        $floor = $this->db->get_where('act_seating_floor', ['id' => $floor_id])->row();
+        if (!$floor) {
+            return $map;
+        }
+
+        $n = (int) $floor->start_number;
+        $sec_counters = [];
+        $rows = $this->db->order_by('sort_order')
+            ->get_where('act_seating_row', ['floor_id' => $floor_id])
+            ->result_array();
+
+        foreach ($rows as $row) {
+            $reverse = (((int) $row['sort_order']) % 2 === 0) && empty($row['force_forward']);
+            $row_no_aisle = !empty($row['no_aisle']);
+
+            $section = 0;
+            $visual = []; /* sec_idx per seat, urutan visual kiri->kanan */
+            $slots = $this->db->order_by('sort_order')
+                ->get_where('act_seating_slot', ['row_id' => $row['id']])
+                ->result_array();
+            foreach ($slots as $sl) {
+                if ($sl['type'] === 'aisle') {
+                    $section++;
+                } elseif ($sl['type'] === 'seat') {
+                    $cnt = (int) $sl['seat_count'];
+                    for ($s = 0; $s < $cnt; $s++) {
+                        $visual[] = $row_no_aisle ? 9 : ($section + $letter_offset);
+                    }
+                }
+            }
+
+            $count = count($visual);
+            if ($count === 0) {
+                continue;
+            }
+            $row_last = $n + $count - 1;
+            foreach ($visual as $i => $sec_idx) {
+                $no = $reverse ? ($row_last - $i) : ($n + $i);
+                $letter = chr(65 + min($sec_idx, 25));
+                $sec_counters[$sec_idx] = ($sec_counters[$sec_idx] ?? 0) + 1;
+                $map[$no] = $letter . $sec_counters[$sec_idx];
+            }
+            $n += $count;
+        }
+
+        self::$_sec_cache[$floor_id] = $map;
+        return $map;
+    }
 
     public function data_list($page = 1, $per_page = 10, $search = '', $floor = '', $status = '', $sort_by = 'date', $sort_order = 'desc')
     {
@@ -79,7 +142,7 @@ class Registration_Model extends CI_Model
         ];
     }
 
-    public function data_list_people($page = 1, $per_page = 10, $search = '', $floor = '', $status = '', $sort_by = 'date', $sort_order = 'desc')
+    public function data_list_people($page = 1, $per_page = 10, $search = '', $floor = '', $status = '', $sort_by = 'date', $sort_order = 'desc', $age_min = '', $age_max = '')
     {
         $page = max(1, (int) $page);
         $per_page = max(1, (int) $per_page);
@@ -91,6 +154,8 @@ class Registration_Model extends CI_Model
             'phone'  => 'r.phone',
             'floor'  => 'r.floor',
             'name'   => 'a.name',
+            'age'    => 'a.age',
+            'seat'   => 's.seat_number',
             'status' => 'a.status',
             'date'   => 'r.created_date',
         ];
@@ -115,6 +180,14 @@ class Registration_Model extends CI_Model
             $where[] = 'a.status = ?';
             $binds[] = (int) $status;
         }
+        if ($age_min !== '' && $age_min !== null && is_numeric($age_min)) {
+            $where[] = 'a.age >= ?';
+            $binds[] = (int) $age_min;
+        }
+        if ($age_max !== '' && $age_max !== null && is_numeric($age_max)) {
+            $where[] = 'a.age <= ?';
+            $binds[] = (int) $age_max;
+        }
 
         $whereSql = ' WHERE ' . implode(' AND ', $where);
 
@@ -126,14 +199,30 @@ class Registration_Model extends CI_Model
         )->row()->total;
 
         $sql = 'SELECT a.attendeeid, a.name, a.age, a.status, a.is_primary,
-                       r.registrationid, r.phone, r.floor, r.ref_code, r.created_date
+                       r.registrationid, r.phone, r.floor, r.ref_code, r.created_date,
+                       s.seat_number
                 FROM ' . $this->_attendee . ' a
-                JOIN ' . $this->_table . ' r ON r.registrationid = a.registrationid'
+                JOIN ' . $this->_table . ' r ON r.registrationid = a.registrationid
+                LEFT JOIN act_seating_seat s ON s.attendeeid = a.attendeeid'
             . $whereSql . '
                 ORDER BY ' . $orderField . ' ' . $orderDir . ', r.registrationid DESC, a.is_primary DESC, a.attendeeid ASC
                 LIMIT ' . $per_page . ' OFFSET ' . $offset;
 
         $rows = $this->db->query($sql, $binds)->result();
+
+        /* Sisipkan kode sekunder seat (A1, B2, …) per floor */
+        $maps = [];
+        foreach ($rows as $row) {
+            if ($row->seat_number === null || $row->seat_number === '') {
+                $row->seat_sec = null;
+                continue;
+            }
+            $fid = (int) $row->floor;
+            if (!isset($maps[$fid])) {
+                $maps[$fid] = $this->seat_sec_map($fid);
+            }
+            $row->seat_sec = $maps[$fid][(int) $row->seat_number] ?? null;
+        }
 
         return [
             'success' => true,
@@ -247,13 +336,29 @@ class Registration_Model extends CI_Model
         $ids = array_keys($byReg);
         if ($ids) {
             $atts = $this->db
+                ->select('registrationid, name, age, attendeeid')
                 ->where_in('registrationid', $ids)
                 ->order_by('is_primary DESC, attendeeid ASC')
                 ->get($this->_attendee)
                 ->result();
+
+            /* Seat per attendee */
+            $seatMap = [];
+            $seat_rows = $this->db->query(
+                'SELECT attendeeid, seat_number FROM act_seating_seat
+                 WHERE attendeeid IN (SELECT attendeeid FROM ' . $this->_attendee . ' WHERE registrationid IN (' . implode(',', array_map('intval', $ids)) . '))'
+            )->result();
+            foreach ($seat_rows as $sr) {
+                $seatMap[(int) $sr->attendeeid] = $sr->seat_number;
+            }
+
             foreach ($atts as $att) {
                 if (isset($byReg[$att->registrationid])) {
-                    $byReg[$att->registrationid]->attendees[] = $att->name;
+                    $byReg[$att->registrationid]->attendees[] = (object) [
+                        'name' => $att->name,
+                        'age' => $att->age,
+                        'seat_number' => isset($seatMap[(int) $att->attendeeid]) ? $seatMap[(int) $att->attendeeid] : null,
+                    ];
                 }
             }
         }
@@ -457,6 +562,14 @@ class Registration_Model extends CI_Model
             [$id]
         )->result();
 
+        /* Kode sekunder seat per attendee (A1, B2, …) */
+        $secMap = $this->seat_sec_map((int) $row->floor);
+        foreach ($row->attendees as $att) {
+            $att->seat_sec = ($att->seat_number !== null && $att->seat_number !== '')
+                ? ($secMap[(int) $att->seat_number] ?? null)
+                : null;
+        }
+
         /* Sisa kuota lantai (dipakai UI Add Attendee) */
         $row->remaining = $this->floor_remaining((int) $row->floor);
 
@@ -489,6 +602,64 @@ class Registration_Model extends CI_Model
         }
 
         return max(0, (int) $floor_row->capacity - $registered - $booked);
+    }
+
+    /* Pindah floor registrasi (Group view). Kuota: attendee aktif target floor harus muat.
+       Seat layout harus dilepas dulu (seat terikat floor). */
+    public function data_change_floor($registrationid, $new_floor)
+    {
+        $registrationid = (int) $registrationid;
+        $new_floor = (int) $new_floor;
+
+        if (!$registrationid) {
+            return ['success' => false, 'message' => 'Registration ID is required'];
+        }
+        if (!in_array($new_floor, [1, 2], true)) {
+            return ['success' => false, 'message' => 'Invalid target floor'];
+        }
+
+        $reg = $this->db->get_where($this->_table, ['registrationid' => $registrationid])->row();
+        if (!$reg) {
+            return ['success' => false, 'message' => 'Registration not found'];
+        }
+        if ((int) $reg->floor === $new_floor) {
+            return ['success' => false, 'message' => 'Registration is already on Floor ' . $new_floor];
+        }
+
+        $people = (int) $this->db->query(
+            'SELECT COUNT(*) AS c FROM ' . $this->_attendee . ' WHERE registrationid = ? AND status <> 2',
+            [$registrationid]
+        )->row()->c;
+        if ($people < 1) {
+            return ['success' => false, 'message' => 'No active attendees to move'];
+        }
+
+        /* Seat fisik terikat floor — harus dilepas dulu di Seating Layout */
+        $seated = (int) $this->db->query(
+            'SELECT COUNT(*) AS c FROM act_seating_seat
+             WHERE registrationid = ?
+                OR attendeeid IN (SELECT attendeeid FROM ' . $this->_attendee . ' WHERE registrationid = ?)',
+            [$registrationid, $registrationid]
+        )->row()->c;
+        if ($seated > 0) {
+            return ['success' => false, 'message' => 'Release the ' . $seated . ' assigned seat(s) in Seating Layout before changing floor'];
+        }
+
+        $remaining = $this->floor_remaining($new_floor);
+        if ($remaining < $people) {
+            return [
+                'success' => false,
+                'message' => 'Floor ' . $new_floor . ' only has ' . $remaining . ' seat(s) remaining but this registration needs ' . $people . ' (attendee quota)'
+            ];
+        }
+
+        $this->db->where('registrationid', $registrationid)->update($this->_table, ['floor' => $new_floor]);
+
+        return [
+            'success' => true,
+            'message' => 'Registration moved to Floor ' . $new_floor . ' (' . $people . ' attendee(s))',
+            'data' => ['floor' => $new_floor, 'people' => $people, 'remaining_after' => $remaining - $people],
+        ];
     }
 
     public function data_add_attendee($registrationid, $name, $age)

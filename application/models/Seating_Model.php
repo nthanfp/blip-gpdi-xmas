@@ -9,7 +9,8 @@ class Seating_Model extends CI_Model
     private $_booking = 'act_xmas_booking';
 
     /* Kuota kursi yang boleh di-reserve:
-       Private = seats booking; Public = total isi response (SUM seats attendance) */
+       Private = seats booking; Public = total isi response (SUM seats attendance);
+       Public belum ada response → fallback held quota (seats × max_responses) supaya bisa pre-assign */
     private function effective_seat_limit($booking)
     {
         $seats = (int) $booking['seats'];
@@ -17,17 +18,27 @@ class Seating_Model extends CI_Model
         if ($type !== 'public') {
             return $seats;
         }
+        $filled = null;
         if (isset($booking['filled_seats']) && $booking['filled_seats'] !== null) {
-            return (int) $booking['filled_seats'];
-        }
-        if ($this->db->table_exists('act_xmas_booking_response')) {
+            $filled = (int) $booking['filled_seats'];
+        } elseif ($this->db->table_exists('act_xmas_booking_response')) {
             $filled = (int) $this->db->query(
                 'SELECT COALESCE(SUM(seats), 0) AS s FROM act_xmas_booking_response WHERE bookingid = ?',
                 [(int) $booking['bookingid']]
             )->row()->s;
+        }
+        if ($filled !== null && $filled > 0) {
             return $filled;
         }
-        return $seats;
+        /* Belum ada response: boleh reserve sampai held quota */
+        $max = 1;
+        if ($this->db->field_exists('max_responses', $this->_booking)) {
+            $m = $this->db->query('SELECT max_responses FROM ' . $this->_booking . ' WHERE bookingid = ?', [(int) $booking['bookingid']])->row();
+            if ($m && (int) $m->max_responses > 0) {
+                $max = (int) $m->max_responses;
+            }
+        }
+        return $seats * $max;
     }
 
     private function booking_limit_sql()
@@ -38,10 +49,13 @@ class Seating_Model extends CI_Model
         $filled = $this->db->table_exists('act_xmas_booking_response')
             ? '(SELECT COALESCE(SUM(br.seats), 0) FROM act_xmas_booking_response br WHERE br.bookingid = b.bookingid)'
             : '0';
+        /* Public: limit = filled; filled=0 → held (seats × max_responses) agar bisa pre-assign */
+        $held = "b.seats * COALESCE(NULLIF(b.max_responses, 0), 1)";
+        $public_limit = "CASE WHEN ({$filled}) > 0 THEN ({$filled}) ELSE {$held} END";
         return [
             'type_col' => $type_col,
             'filled_sql' => $filled,
-            'limit_sql' => "CASE WHEN {$type_col} = 'public' THEN {$filled} ELSE b.seats END AS seats",
+            'limit_sql' => "CASE WHEN {$type_col} = 'public' THEN {$public_limit} ELSE b.seats END AS seats",
             'per_form_sql' => 'b.seats AS seats_per_form',
         ];
     }

@@ -11,12 +11,27 @@
 
         <div class="content-wrapper py-4 px-4 text-sm">
             <div class="row mb-2">
-                <div class="col-12 d-flex justify-content-between align-items-center">
-                    <div>
-                        <span class="text-muted font-italic">Booking &amp; Invitation — hold seat quota per floor; actual seats are assigned later in Seating Layout</span>
+                <div class="col-12 d-flex justify-content-between align-items-center flex-wrap">
+                    <div class="d-flex align-items-center flex-wrap">
+                        <div class="dropdown mr-2 mb-1" id="printFloorToggle" title="Print per floor">
+                            <button type="button" class="btn btn-sm btn-danger dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                                <i class="fas fa-print"></i> Print
+                            </button>
+                            <div class="dropdown-menu">
+                                <a class="dropdown-item" href="#" data-floor="1">Floor 1</a>
+                                <a class="dropdown-item" href="#" data-floor="2">Floor 2</a>
+                                <a class="dropdown-item" href="#" data-floor="">All Floors</a>
+                            </div>
+                        </div>
+                        <div class="mb-1">
+                            <button type="button" class="btn btn-sm btn-success" id="btnExport">
+                                <i class="fas fa-file-export"></i> Export
+                            </button>
+                        </div>
                     </div>
-                    <div>
-                        <button type="button" class="btn btn-sm btn-secondary" id="btnAdd">
+                    <div class="mb-1">
+                        <span class="text-muted font-italic">Booking &amp; Invitation — hold seat quota per floor; actual seats are assigned later in Seating Layout</span>
+                        <button type="button" class="btn btn-sm btn-secondary ml-2" id="btnAdd">
                             <i class="fas fa-plus"></i> New
                         </button>
                     </div>
@@ -80,7 +95,7 @@
             <div class="card card-outline card-secondary mb-0">
                 <div class="card-body py-2 px-2 border-bottom">
                     <div class="row">
-                        <div class="col-6 col-md-5 mb-1">
+                        <div class="col-6 col-md-4 mb-1">
                             <label class="mb-0">Search</label>
                             <input type="text" class="form-control form-control-sm" id="search"
                                 placeholder="name / phone / notes..." autocomplete="off">
@@ -93,12 +108,18 @@
                                 <option value="2">Floor 2</option>
                             </select>
                         </div>
-                        <div class="col-6 col-md-3 mb-1">
+                        <div class="col-6 col-md-2 mb-1">
                             <label class="mb-0">Status</label>
                             <select class="form-control form-control-sm" id="filterStatus">
                                 <option value="0" selected>Active</option>
                                 <option value="1">Cancelled</option>
                                 <option value="">All</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-2 mb-1">
+                            <label class="mb-0">Tag</label>
+                            <select class="form-control form-control-sm" id="filterTag">
+                                <option value="">All Tags</option>
                             </select>
                         </div>
                         <div class="col-6 col-md-2 mb-1">
@@ -126,21 +147,7 @@
                 <div class="table-responsive">
                     <table class="table table-sm table-striped mb-0">
                         <thead>
-                            <tr>
-                                <th class="text-nowrap" style="width: 30px;">
-                                    <input type="checkbox" id="checkAll" title="Select all on page">
-                                </th>
-                                <th class="d-none">ID</th>
-                                <th class="text-nowrap" style="width: 70px;">Type</th>
-                                <th class="text-nowrap" style="width: 90px;">Floor</th>
-                                <th class="text-nowrap" style="width: 70px;">Seats</th>
-                                <th class="text-nowrap">Name</th>
-                                <th class="text-nowrap" style="width: 120px;">Phone</th>
-                                <th>Notes</th>
-                                <th class="text-nowrap" style="width: 80px;">Status</th>
-                                <th class="text-nowrap">Modified</th>
-                                <th class="text-right text-nowrap">Action</th>
-                            </tr>
+                            <tr id="tableHead"></tr>
                         </thead>
                         <tbody id="tableBodyBooking">
                             <tr>
@@ -239,6 +246,14 @@
                                 <textarea name="keterangan" id="keterangan" class="form-control" autocomplete="off"
                                     placeholder="e.g. Reserved for Vocalia committee (6 people)" rows="3"></textarea>
                                 <small class="text-muted font-italic">Reason for holding the quota — these seats will be used when the invitees arrive.</small>
+                            </div>
+
+                            <div class="form-group">
+                                <label>Tag <span class="text-muted font-italic">(optional)</span></label>
+                                <input type="text" name="tag" id="tag" class="form-control" autocomplete="off"
+                                    maxlength="50" list="tagList" placeholder="e.g. Panitia, Narasumber, VIP">
+                                <datalist id="tagList"></datalist>
+                                <small class="text-muted font-italic">Kategori booking — muncul di filter Tag.</small>
                             </div>
 
                             <div class="form-group">
@@ -342,7 +357,8 @@
                 bulkStatus: '<?= site_url("activities/booking/data_bulk_status") ?>',
                 responses: '<?= site_url("activities/booking/data_responses") ?>',
                 deleteResponse: '<?= site_url("activities/booking/data_delete_response") ?>',
-                clearResponses: '<?= site_url("activities/booking/data_clear_responses") ?>'
+                clearResponses: '<?= site_url("activities/booking/data_clear_responses") ?>',
+                tags: '<?= site_url("activities/booking/data_tags") ?>'
             }
 
             const state = {
@@ -350,7 +366,10 @@
                 perPage: 50,
                 search: '',
                 floor: '',
-                status: '0'
+                status: '0',
+                tag: '',
+                sortBy: 'tag',
+                sortOrder: 'asc'
             }
 
             let selectedIds = new Map() /* id -> { name, url } */
@@ -370,10 +389,51 @@
                 type: $('#type'),
                 max_responses: $('#max_responses'),
                 keterangan: $('#keterangan'),
+                tag: $('#tag'),
                 status: $('#status')
             }
 
             const escapeHtml = (value) => $('<div>').text(value == null ? '' : String(value)).html()
+
+            const thSort = (key, label, width) => {
+                const active = state.sortBy === key
+                const icon = active ? (state.sortOrder === 'asc' ? 'fa-sort-up' : 'fa-sort-down') : 'fa-sort'
+                const iconCls = active ? 'text-secondary' : 'text-muted'
+                return `<th class="th-sort text-nowrap" data-sort="${key}"
+                    style="cursor:pointer;user-select:none;${width ? 'width:' + width + ';' : ''}"
+                    title="Sort by ${label}">${label} <i class="fas ${icon} ml-1 ${iconCls}"></i></th>`
+            }
+
+            const renderHead = () => {
+                $('#tableHead').html(`
+                    <th class="text-nowrap" style="width:30px;">
+                        <input type="checkbox" id="checkAll" title="Select all on page">
+                    </th>
+                    <th class="d-none">ID</th>
+                    ${thSort('type', 'Type', '70px')}
+                    ${thSort('floor', 'Floor', '90px')}
+                    ${thSort('seats', 'Seats', '70px')}
+                    ${thSort('tag', 'Tag', '90px')}
+                    ${thSort('name', 'Name')}
+                    ${thSort('phone', 'Phone', '120px')}
+                    ${thSort('status', 'Status', '80px')}
+                    ${thSort('modified', 'Modified')}
+                    <th class="text-right text-nowrap">Action</th>`)
+            }
+
+            $(document).on('click', '.th-sort', function() {
+                const key = String($(this).data('sort') || '')
+                if (!key) return
+                if (state.sortBy === key) {
+                    state.sortOrder = state.sortOrder === 'asc' ? 'desc' : 'asc'
+                } else {
+                    state.sortBy = key
+                    state.sortOrder = 'asc'
+                }
+                state.page = 1
+                renderHead()
+                loadData()
+            })
 
             const toggleMaxResp = () => {
                 const isPublic = fields.type.val() === 'public'
@@ -411,9 +471,25 @@
                 fields.seats.val('1')
                 fields.type.val('private')
                 fields.max_responses.val('1')
+                fields.tag.val('')
                 fields.status.val('0')
                 toggleMaxResp()
                 $('#modalTitle').text('New Booking & Invitation')
+            }
+
+            /* Muat daftar tag → filter dropdown + datalist modal */
+            const loadTags = (selected) => {
+                $.getJSON(endpoints.tags, {}, function (res) {
+                    if (!res.success) return
+                    const tags = res.data || []
+                    const $filter = $('#filterTag').empty().append('<option value="">All</option>')
+                    const $list = $('#tagList').empty()
+                    tags.forEach(function (t) {
+                        $filter.append(`<option value="${escapeHtml(t)}"${t === selected ? ' selected' : ''}>${escapeHtml(t)}</option>`)
+                        $list.append(`<option value="${escapeHtml(t)}">`)
+                    })
+                    if (selected) $filter.val(selected)
+                })
             }
 
             fields.type.on('change', toggleMaxResp)
@@ -475,9 +551,9 @@
                         <td class="text-nowrap">${typeBadge}</td>
                         <td class="text-nowrap">${escapeHtml(floorName(row.floor))}</td>
                         <td class="text-nowrap">${seatsLabel}</td>
+                        <td class="text-nowrap">${escapeHtml(row.tag || '')}</td>
                         <td class="text-nowrap">${escapeHtml(row.name)}${filledBadge}${(row.confirmed_count !== null && row.confirmed_count !== undefined && row.confirmed_count !== '' && type === 'private') ? ` <span class="badge badge-success" title="Confirmed attendance">&#10003; ${escapeHtml(row.confirmed_count)}</span>` : ''}</td>
                         <td class="text-nowrap">${row.phone ? escapeHtml(row.phone) : '<span class="text-muted">&mdash;</span>'}</td>
-                        <td style="max-width: 260px; word-break: break-word;">${escapeHtml(row.keterangan)}</td>
                         <td class="text-nowrap">${statusBadge(row.status)}</td>
                         <td class="text-nowrap">${escapeHtml(formatDate(row.modified_date || row.created_date))}</td>
                         <td class="text-right text-nowrap">
@@ -634,7 +710,10 @@
                         per_page: state.perPage,
                         search: state.search,
                         floor: state.floor,
-                        status: state.status
+                        status: state.status,
+                        tag: state.tag,
+                        sort_by: state.sortBy,
+                        sort_order: state.sortOrder
                     },
                     beforeSend: function() {
                         $('input, select, textarea, button').prop('disabled', true);
@@ -706,6 +785,7 @@
                         fields.type.val(item.type === 'public' ? 'public' : 'private')
                         fields.max_responses.val(item.max_responses != null && item.max_responses !== '' ? item.max_responses : '1')
                         fields.keterangan.val(item.keterangan || '')
+                        fields.tag.val(item.tag || '')
                         fields.status.val(String(item.status || 0))
                         toggleMaxResp()
                         $('#modalTitle').text('Edit Booking & Invitation')
@@ -762,8 +842,48 @@
 
             $('#btnAdd').on('click', openCreateModal)
 
-            /* Multi-select status */
-            $('#checkAll').on('change', function() {
+            /* ===== Print / Export (pola sama dengan Registration) ===== */
+            let printFloor = ''
+
+            const openReportUrl = (url) => {
+                window.open(url, '_blank', 'noopener,noreferrer')
+            }
+
+            const getTimestamp = () => {
+                const d = new Date()
+                const pad = (n) => String(n).padStart(2, '0')
+                return `${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()}_${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+            }
+
+            const printQueryString = () => {
+                const params = []
+                if (state.search !== '') params.push(`search=${encodeURIComponent(state.search)}`)
+                if (printFloor !== '') params.push(`floor=${encodeURIComponent(printFloor)}`)
+                if (state.status !== '') params.push(`status=${encodeURIComponent(state.status)}`)
+                if (state.tag !== '') params.push(`tag=${encodeURIComponent(state.tag)}`)
+                params.push(`sort_by=${encodeURIComponent(state.sortBy)}`)
+                params.push(`sort_order=${encodeURIComponent(state.sortOrder)}`)
+                return params.join('&')
+            }
+
+            $('#printFloorToggle .dropdown-item').on('click', function (e) {
+                e.preventDefault()
+                printFloor = String($(this).data('floor') || '')
+                $('#printFloorToggle .dropdown-item').removeClass('active')
+                $(this).addClass('active')
+                const query = printQueryString()
+                openReportUrl('<?= site_url("activities/booking/data_print") ?>' + (query ? `?${query}` : ''))
+            })
+
+            $('#btnExport').on('click', function () {
+                const query = printQueryString()
+                const filename = `booking_${getTimestamp()}`
+                const url = '<?= site_url("activities/booking/data_printhtml") ?>/' + filename + '/1' + (query ? `?${query}` : '')
+                openReportUrl(url)
+            })
+
+            /* Multi-select status — delegated (checkAll dirender ulang oleh renderHead) */
+            $(document).on('change', '#checkAll', function() {
                 const on = $(this).prop('checked')
                 tableBody.find('.row-check').each(function() {
                     const id = String($(this).data('id'))
@@ -799,6 +919,7 @@
                 state.search = $('#search').val().trim()
                 state.floor = $('#filterFloor').val()
                 state.status = $('#filterStatus').val()
+                state.tag = $('#filterTag').val()
                 state.perPage = parseInt($('#perPage').val(), 10) || 10
                 loadData()
             })
@@ -807,12 +928,14 @@
                 $('#search').val('')
                 $('#filterFloor').val('')
                 $('#filterStatus').val('0')
+                $('#filterTag').val('')
                 $('#perPage').val('50')
                 state.page = 1
                 state.perPage = 50
                 state.search = ''
                 state.floor = ''
                 state.status = '0'
+                state.tag = ''
                 loadData()
             })
 
@@ -1043,6 +1166,7 @@
                     type: fields.type.val(),
                     max_responses: fields.type.val() === 'public' ? fields.max_responses.val() : '',
                     keterangan: fields.keterangan.val(),
+                    tag: fields.tag.val(),
                     status: fields.status.val()
                 }
 
@@ -1091,6 +1215,7 @@
                         modal.modal('hide')
                         loadData()
                         loadStats()
+                        loadTags(state.tag)
                     },
                     complete: function() {
                         $('input, select, textarea, button').prop('disabled', false);
@@ -1109,6 +1234,8 @@
 
             loadStats()
             loadData()
+            loadTags()
+            renderHead()
         })
     </script>
 </body>

@@ -186,7 +186,7 @@ class Booking_Model extends CI_Model
         return $map;
     }
 
-    public function data_list($page = 1, $per_page = 10, $search = '', $floor = '', $status = '0')
+    public function data_list($page = 1, $per_page = 10, $search = '', $floor = '', $status = '0', $tag = '', $sort_by = 'tag', $sort_order = 'asc')
     {
         $page = max(1, (int) $page);
         $per_page = max(1, (int) $per_page);
@@ -230,9 +230,32 @@ class Booking_Model extends CI_Model
             $this->db->where('b.status', 0);
         }
 
+        if ($tag !== '' && $tag !== null) {
+            $this->db->where('b.tag', $tag);
+        }
+
         $total = $this->db->count_all_results('', false);
 
+        $sortable = [
+            'type' => 'b.type',
+            'floor' => 'b.floor',
+            'seats' => 'b.seats',
+            'tag' => 'b.tag',
+            'name' => 'b.name',
+            'phone' => 'b.phone',
+            'keterangan' => 'b.keterangan',
+            'status' => 'b.status',
+            'modified' => 'b.modified_date',
+        ];
+        $order_field = $sortable[$sort_by] ?? 'b.tag';
+        $order_dir = strtolower((string) $sort_order) === 'desc' ? 'DESC' : 'ASC';
+
         $this->db->group_by('b.bookingid');
+        /* tag null diurutkan paling akhir saat ASC (MySQL default: NULL dulu) */
+        if ($order_field === 'b.tag') {
+            $this->db->order_by('b.tag IS NULL', 'ASC', false);
+        }
+        $this->db->order_by($order_field, $order_dir);
         $this->db->order_by('b.bookingid', 'DESC');
         $this->db->limit($per_page, $offset);
         $rows = $this->db->get()->result();
@@ -252,6 +275,77 @@ class Booking_Model extends CI_Model
         ];
     }
 
+    /* Full list (tanpa pagination) untuk print/export — filter sama dengan data_list */
+    public function data_list_print($search = '', $floor = '', $status = '0', $tag = '', $sort_by = 'tag', $sort_order = 'asc')
+    {
+        $has_type = $this->has_type_columns();
+        $type_cols = $has_type ? ', b.type, b.max_responses' : ", 'private' AS type, NULL AS max_responses";
+
+        $this->db->select('b.*, f.name AS floor_name' . $type_cols, false);
+        $this->db->from($this->_table . ' b');
+        $this->db->join('set_xmas_floor f', 'f.floor = b.floor', 'left');
+
+        if ($search !== '') {
+            $this->db->group_start()
+                ->like('b.name', $search)
+                ->or_like('b.phone', $search)
+                ->or_like('b.keterangan', $search)
+                ->or_like('f.name', $search)
+                ->group_end();
+        }
+        if ($floor !== '' && $floor !== null) {
+            $this->db->where('b.floor', (int) $floor);
+        }
+        if ($status === '' || $status === null) {
+            /* all */
+        } elseif ((string) $status === '1') {
+            $this->db->where('b.status', 1);
+        } else {
+            $this->db->where('b.status', 0);
+        }
+        if ($tag !== '' && $tag !== null) {
+            $this->db->where('b.tag', $tag);
+        }
+
+        $sortable = [
+            'type' => 'b.type',
+            'floor' => 'b.floor',
+            'seats' => 'b.seats',
+            'tag' => 'b.tag',
+            'name' => 'b.name',
+            'phone' => 'b.phone',
+            'keterangan' => 'b.keterangan',
+            'status' => 'b.status',
+            'modified' => 'b.modified_date',
+        ];
+        $order_field = $sortable[$sort_by] ?? 'b.tag';
+        $order_dir = strtolower((string) $sort_order) === 'desc' ? 'DESC' : 'ASC';
+        if ($order_field === 'b.tag') {
+            $this->db->order_by('b.tag IS NULL', 'ASC', false);
+        }
+        $this->db->order_by($order_field, $order_dir);
+        $this->db->order_by('b.bookingid', 'DESC');
+
+        $rows = $this->db->get()->result();
+
+        return ['success' => true, 'message' => 'OK', 'data' => $rows];
+    }
+
+    /* Daftar tag unik (untuk filter dropdown) */
+    public function data_tags()
+    {
+        $rows = $this->db->query(
+            "SELECT DISTINCT tag FROM " . $this->_table . "
+             WHERE tag IS NOT NULL AND tag <> ''
+             ORDER BY tag ASC"
+        )->result();
+        $tags = [];
+        foreach ($rows as $r) {
+            $tags[] = $r->tag;
+        }
+        return ["success" => true, "data" => $tags];
+    }
+
     public function data_new(array $input)
     {
         $floor = (int) ($input['floor'] ?? 0);
@@ -259,6 +353,7 @@ class Booking_Model extends CI_Model
         $name = trim((string) ($input['name'] ?? ''));
         $phone = trim((string) ($input['phone'] ?? ''));
         $keterangan = trim((string) ($input['keterangan'] ?? ''));
+        $tag = trim((string) ($input['tag'] ?? ''));
         $status = !empty($input['status']) ? 1 : 0;
 
         $norm = $this->normalize_type_input($input);
@@ -276,6 +371,9 @@ class Booking_Model extends CI_Model
         }
         if ($keterangan === '' || mb_strlen($keterangan) > 255) {
             return ['success' => false, 'message' => 'Notes are required (max 255 characters).'];
+        }
+        if ($tag !== '' && mb_strlen($tag) > 50) {
+            return ['success' => false, 'message' => 'Tag must be max 50 characters.'];
         }
         if ($seats < 1) {
             return ['success' => false, 'message' => 'Number of seats must be at least 1.'];
@@ -326,6 +424,7 @@ class Booking_Model extends CI_Model
             'name' => $name,
             'phone' => $phone !== '' ? $phone : null,
             'keterangan' => $keterangan,
+            'tag' => $tag !== '' ? $tag : null,
             'status' => $status,
             'created_by' => $admin_id,
             'created_date' => date('Y-m-d H:i:s')
@@ -370,6 +469,7 @@ class Booking_Model extends CI_Model
         $name = trim((string) ($input['name'] ?? ''));
         $phone = trim((string) ($input['phone'] ?? ''));
         $keterangan = trim((string) ($input['keterangan'] ?? ''));
+        $tag = trim((string) ($input['tag'] ?? ''));
         $status = !empty($input['status']) ? 1 : 0;
 
         $has_type = $this->has_type_columns();
@@ -393,6 +493,9 @@ class Booking_Model extends CI_Model
         }
         if ($keterangan === '' || mb_strlen($keterangan) > 255) {
             return ['success' => false, 'message' => 'Notes are required (max 255 characters).'];
+        }
+        if ($tag !== '' && mb_strlen($tag) > 50) {
+            return ['success' => false, 'message' => 'Tag must be max 50 characters.'];
         }
         if ($seats < 1) {
             return ['success' => false, 'message' => 'Number of seats must be at least 1.'];
@@ -458,6 +561,7 @@ class Booking_Model extends CI_Model
             'name' => $name,
             'phone' => $phone !== '' ? $phone : null,
             'keterangan' => $keterangan,
+            'tag' => $tag !== '' ? $tag : null,
             'status' => $status,
             'modified_by' => $admin_id,
             'modified_date' => date('Y-m-d H:i:s')

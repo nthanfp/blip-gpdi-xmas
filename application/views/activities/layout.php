@@ -82,11 +82,12 @@
             min-width: 18px;
             height: var(--seat-size);
             display: flex;
+            flex-direction: column;
             align-items: center;
             justify-content: center;
             font-size: .65rem;
             font-weight: 600;
-            line-height: 1;
+            line-height: 1.05;
             color: #111827;
             background: #fff;
             border: 1px solid #ced4da;
@@ -94,6 +95,41 @@
             cursor: default;
             transition: background .15s, border-color .15s;
         }
+
+        .seating-map .seat .seat-no {
+            font-size: .62rem;
+            font-weight: 600;
+            line-height: 1.05;
+        }
+
+        /* Nomor sekunder per kolom section (A1, B3, …) */
+        .seating-map .seat .seat-sec {
+            font-size: .46rem;
+            font-weight: 700;
+            line-height: 1.05;
+            color: #6c757d;
+            letter-spacing: -.02em;
+        }
+
+        .seating-map .seat.seat-confirmed .seat-sec,
+        .seating-map .seat.seat-reserved .seat-sec {
+            color: rgba(255, 255, 255, .85);
+        }
+
+        .seating-map .seat.seat-pending .seat-sec {
+            color: #212529;
+        }
+
+        /* Toggle nomor: default tampil keduanya; mode sembunyikan salah satu */
+        .seating-map.num-primary .seat .seat-sec { display: none; }
+        .seating-map.num-secondary .seat .seat-no { display: none; }
+        .seating-map.num-secondary .seat .seat-sec {
+            font-size: .62rem;
+            color: inherit;
+        }
+        .seating-map.num-secondary .seat.seat-confirmed .seat-sec,
+        .seating-map.num-secondary .seat.seat-reserved .seat-sec { color: #fff; }
+        .seating-map.num-secondary .seat.seat-pending .seat-sec { color: #212529; }
 
         .seating-map .seat:hover {
             background: #fff3cd;
@@ -211,12 +247,12 @@
             font-size: .85rem;
         }
 
-        #seatToolbar .view-toggle {
+        .view-toggle {
             display: inline-flex;
             gap: 4px;
         }
 
-        #seatToolbar .view-btn {
+        .view-btn {
             height: 26px;
             display: inline-flex;
             align-items: center;
@@ -230,12 +266,12 @@
             line-height: 1;
         }
 
-        #seatToolbar .view-btn:hover {
+        .view-btn:hover {
             border-color: #6c757d;
             color: #6c757d;
         }
 
-        #seatToolbar .view-btn.active {
+        .view-btn.active {
             background: #6c757d;
             border-color: #6c757d;
             color: #fff;
@@ -499,10 +535,11 @@
                 ];
             }
 
-            function seating_render_rows($rows, $start_number, $norm_units, $norm_aisles, $seat_state = [])
+            function seating_render_rows($rows, $start_number, $norm_units, $norm_aisles, $seat_state = [], $letter_offset = 0)
             {
                 $n = (int) $start_number;
                 $html = '';
+                $sec_counters = []; /* counter nomor sekunder per kolom section (A,B,C,…) — persist per floor */
 
                 foreach ($rows as $i => $row) {
                     /* snake: sort_order genap = baca kanan->kiri (stabil walau ada gap/row kosong)
@@ -558,8 +595,10 @@
                     $row_last = $n - 1;
 
                     $cells = '';
+                    $section = 0; /* kolom section visual: 0=A,1=B,2=C,3=D — naik tiap aisle */
                     foreach ($children as $ch) {
                         if ($ch['t'] === 'aisle') {
+                            $section++;
                             $cells .= '<div class="seat-aisle"></div>';
                         } elseif ($ch['t'] === 'table') {
                             $cells .= '<div class="seat-block" style="flex-grow: 1"><div class="seat seat-table" title="Meja (table)"></div></div>';
@@ -589,6 +628,12 @@
                                     ? ($row_last - $seat_slot)
                                     : ($row_first + $seat_slot);
                                 $seat_slot++;
+                                /* nomor sekunder kolom: A1,A2… per section (naik tiap aisle), count persist per floor, urut visual LTR
+                                   letter_offset: floor2 mulai G (skip E,F); row no_aisle (row9 f2) = J */
+                                $sec_idx = $row_no_aisle ? 9 : ((int) $section + (int) $letter_offset);
+                                $sec_letter = chr(65 + min($sec_idx, 25));
+                                $sec_counters[$sec_idx] = ($sec_counters[$sec_idx] ?? 0) + 1;
+                                $sec_no = $sec_letter . $sec_counters[$sec_idx];
                                 $st = $seat_state[$no] ?? null;
                                 $cls = 'seat';
                                 $st_status = 'available';
@@ -615,13 +660,15 @@
                                     $st_status = 'reserved';
                                     $st_bname = (string) ($st['booking_name'] ?? '');
                                 }
-                                $cells .= '<div class="' . $cls . '" data-seat="' . $no . '" data-reg="' . $regid . '" data-booking="' . $bid . '"'
+                                $cells .= '<div class="' . $cls . '" data-seat="' . $no . '" data-sec="' . $sec_no . '" data-reg="' . $regid . '" data-booking="' . $bid . '"'
                                     . ' data-status="' . $st_status . '"'
                                     . ' data-name="' . htmlspecialchars($st_name, ENT_QUOTES) . '"'
                                     . ' data-age="' . htmlspecialchars($st_age, ENT_QUOTES) . '"'
                                     . ' data-ref="' . htmlspecialchars($st_ref, ENT_QUOTES) . '"'
                                     . ' data-bname="' . htmlspecialchars($st_bname, ENT_QUOTES) . '">'
-                                    . $no . '</div>';
+                                    . '<span class="seat-no">' . $no . '</span>'
+                                    . '<span class="seat-sec">' . $sec_no . '</span>'
+                                    . '</div>';
                             }
                             $cells .= '</div>';
                         }
@@ -648,6 +695,7 @@
                jadi baris back (FoH) sambung otomatis tanpa parameter terpisah */
             $floor_render = [];
             $grand_total = 0;
+            $grand_filled = 0;
             foreach ($floors as $f) {
                 $rows = $rows_by_floor[$f['id']] ?? [];
                 foreach ($rows as &$r) {
@@ -655,18 +703,35 @@
                 }
                 unset($r);
 
-                $res = seating_render_rows($rows, (int) $f['start_number'], (int) $f['norm_units'], (int) $f['norm_aisles'], $seat_state[(int) $f['id']] ?? []);
+                $res = seating_render_rows($rows, (int) $f['start_number'], (int) $f['norm_units'], (int) $f['norm_aisles'], $seat_state[(int) $f['id']] ?? [], ((int) $f['id'] === 2) ? 6 : 0);
                 $count = $res['next'] - (int) $f['start_number'];
+                $filled = 0;
+                foreach (($seat_state[(int) $f['id']] ?? []) as $st) {
+                    if (!empty($st['confirmed']) || (int) ($st['bookingid'] ?? 0) > 0) {
+                        $filled++;
+                    }
+                }
                 $grand_total += $count;
+                $grand_filled += $filled;
                 $floor_render[] = [
                     'floor' => $f,
                     'html' => $res['html'],
                     'count' => $count,
+                    'filled' => $filled,
                     'first' => (int) $f['start_number'],
                     'last' => $res['next'] - 1,
                 ];
             }
             ?>
+
+            <!-- Nomor display toggle (utama vs sekunder) -->
+            <div class="d-flex align-items-center mb-2 flex-wrap">
+                <small class="text-muted mr-2"><i class="fas fa-tag mr-1"></i> Seat number:</small>
+                <div class="view-toggle" role="group" aria-label="Seat number mode">
+                    <button type="button" class="view-btn active" id="btnNumPrimary"><i class="fas fa-hashtag"></i> Primary</button>
+                    <button type="button" class="view-btn" id="btnNumSecondary"><i class="fas fa-columns"></i> Section (A1, B2…)</button>
+                </div>
+            </div>
 
             <!-- Summary -->
             <div class="row">
@@ -676,7 +741,7 @@
                         <span class="info-box-icon bg-secondary"><i class="fas <?php echo htmlspecialchars($fr['floor']['icon_class']); ?>"></i></span>
                         <div class="info-box-content">
                             <span class="info-box-text"><?php echo htmlspecialchars($fr['floor']['name']); ?></span>
-                            <span class="info-box-number"><?php echo (int) $fr['count']; ?> seats</span>
+                            <span class="info-box-number"><?php echo (int) $fr['filled']; ?> / <?php echo (int) $fr['count']; ?></span>
                         </div>
                     </div>
                 </div>
@@ -686,7 +751,7 @@
                         <span class="info-box-icon bg-secondary"><i class="fas fa-building"></i></span>
                         <div class="info-box-content">
                             <span class="info-box-text">Grand Total</span>
-                            <span class="info-box-number"><?php echo (int) $grand_total; ?> seats</span>
+                            <span class="info-box-number"><?php echo (int) $grand_filled; ?> / <?php echo (int) $grand_total; ?></span>
                         </div>
                     </div>
                 </div>
@@ -777,7 +842,7 @@
                         <div class="card-header py-1 px-2">
                             <h3 class="card-title text-sm py-1 mb-0"><i class="fas <?php echo htmlspecialchars($f['icon_class']); ?> mr-1"></i> <?php echo htmlspecialchars($f['name']); ?> (Seats <?php echo (int) $fr['first']; ?>–<?php echo (int) $fr['last']; ?>)</h3>
                         </div>
-                        <div class="card-body py-2 seating-map" data-floor="<?php echo (int) $f['id']; ?>">
+                        <div class="card-body py-2 seating-map num-primary" data-floor="<?php echo (int) $f['id']; ?>">
                             <div class="map-scroll">
                                 <div style="min-width: 460px; width: 100%;">
                                     <div class="stage-bar">STAGE</div>
@@ -965,6 +1030,7 @@
 
             function buildSeatTip($s) {
                 var no = $s.attr('data-seat') || '';
+                var sec = $s.attr('data-sec') || '';
                 var status = $s.hasClass('seat-selected') ? 'selected' : ($s.attr('data-status') || 'available');
                 var name = $s.attr('data-name') || '';
                 var age = $s.attr('data-age') || '';
@@ -981,6 +1047,7 @@
                 }
 
                 var html = '<div class="tt-head"><span><span class="tt-seat">' + escapeHtml(no) + '</span> ' +
+                    (sec ? '<span class="tt-seat">' + escapeHtml(sec) + '</span> ' : '') +
                     escapeHtml(floorName) + '</span>' +
                     '<span class="tt-badge ' + status + '">' + escapeHtml(tipStatus[status] || status) + '</span></div>';
 
@@ -1216,7 +1283,7 @@
                 if (currentBooking.seats > 0 && currentBooking.assigned_count >= currentBooking.seats) {
                     toast('info', 'Booking is full', 'All ' + currentBooking.seats + ' seat(s) are already reserved.');
                 } else if (currentBooking.type === 'public' && currentBooking.seats === 0) {
-                    toast('info', 'No confirmed seats yet', 'Public booking limit is based on confirmed attendees — waiting for responses.');
+                    toast('info', 'No quota yet', 'This booking has no seats to reserve — edit the booking first.');
                 }
                 updateButtons();
             }
@@ -1238,6 +1305,23 @@
 
             $('#btnModeReg').on('click', function () { setMode('reg'); });
             $('#btnModeBook').on('click', function () { setMode('booking'); });
+
+            /* Toggle nomor seat: Primary (utama) vs Section (A1,B2…) — persist di localStorage */
+            function setNumMode(m) {
+                $('.seating-map').each(function () {
+                    $(this).toggleClass('num-primary', m === 'primary');
+                    $(this).toggleClass('num-secondary', m === 'secondary');
+                });
+                $('#btnNumPrimary').toggleClass('active', m === 'primary');
+                $('#btnNumSecondary').toggleClass('active', m === 'secondary');
+                try { localStorage.setItem('seatNumMode', m); } catch (e) {}
+            }
+            $('#btnNumPrimary').on('click', function () { setNumMode('primary'); });
+            $('#btnNumSecondary').on('click', function () { setNumMode('secondary'); });
+            try {
+                var savedNumMode = localStorage.getItem('seatNumMode');
+                if (savedNumMode === 'secondary' || savedNumMode === 'primary') setNumMode(savedNumMode);
+            } catch (e) {}
             $('#seatBookClear').on('click', clearBooking);
 
             function renderAttendees(attendees) {
