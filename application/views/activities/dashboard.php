@@ -105,6 +105,11 @@
             font-style: normal;
             color: #495057;
         }
+
+        /* Rekap: capslock semua isi tabel */
+        .table-rekap {
+            text-transform: uppercase;
+        }
     </style>
 </head>
 
@@ -299,7 +304,7 @@
                         </div>
                         <div class="card-body p-0">
                             <div class="table-responsive">
-                                <table class="table table-sm table-striped mb-0">
+                                <table class="table table-sm table-striped mb-0 table-rekap">
                                     <thead>
                                         <tr>
                                             <th></th>
