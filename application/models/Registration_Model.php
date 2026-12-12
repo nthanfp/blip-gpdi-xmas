@@ -787,14 +787,13 @@ class Registration_Model extends CI_Model
 
         $this->db->trans_begin();
 
-        $this->db->where('registrationid', $id);
-        $this->db->update($this->_table, ['status' => $status]);
-
         if ($status === 1) {
             // Terpilih -> Confirmed; sisanya TIDAK diubah (tetap status sebelumnya / pending)
             $this->db->where('registrationid', $id)
                 ->where_in('attendeeid', $selected)
                 ->update($this->_attendee, ['status' => 1]);
+            // Registrasi dianggap confirmed jika ada attendee confirmed
+            $this->db->where('registrationid', $id)->update($this->_table, ['status' => 1]);
         } else {
             // Terpilih -> Cancelled, sisanya tidak diubah
             $this->db->where('registrationid', $id)
@@ -809,6 +808,19 @@ class Registration_Model extends CI_Model
                  WHERE attendeeid IN (' . $att_in . ')',
                 $selected
             );
+
+            /* Cancel SEBAGIAN tidak boleh membatalkan seluruh registrasi —
+               jika r.status=2, SEMUA attendee gugur dari hitungan sisa kursi
+               (1 cancel di grup 3 → sisa naik 3, bukan 1). Reg status = 2 hanya
+               jika TIDAK ada lagi attendee aktif. */
+            $active = (int) $this->db->query(
+                'SELECT COUNT(*) AS c FROM ' . $this->_attendee .
+                ' WHERE registrationid = ? AND status <> 2',
+                [$id]
+            )->row()->c;
+            if ($active === 0) {
+                $this->db->where('registrationid', $id)->update($this->_table, ['status' => 2]);
+            }
         }
 
         if ($this->db->trans_status() === FALSE) {

@@ -44,16 +44,16 @@ class Dashboard_Model extends CI_Model
             ];
 
             $rows = $this->db->query(
-                'SELECT floor, name, ' . $seats_expr . ' AS seats
+                'SELECT floor, COALESCE(NULLIF(tag, \'\'), name) AS label, ' . $seats_expr . ' AS seats
                  FROM ' . $this->_booking . '
                  WHERE status = 0
-                 GROUP BY floor, name
-                 ORDER BY floor ASC, name ASC'
+                 GROUP BY floor, label
+                 ORDER BY floor ASC, label ASC'
             )->result();
             foreach ($rows as $r) {
                 $booking_list[] = [
                     'floor' => (int) $r->floor,
-                    'name' => $r->name !== null ? trim(preg_replace('/\s+/', ' ', $r->name)) : '',
+                    'name' => $r->label !== null ? trim(preg_replace('/\s+/', ' ', $r->label)) : '',
                     'seats' => (int) $r->seats,
                 ];
             }

@@ -76,17 +76,23 @@ class Wa_Model extends CI_Model
             $pending = array_filter($g['regs'], function ($r) {
                 return !$r['is_done'];
             });
-            if (!$pending) {
-                continue; /* semua kode utk no HP ini sudah done */
-            }
+            /* Sertakan juga yang sudah done (untuk dicari ulang via search) */
             $tasks[] = [
                 'phone' => $g['phone'],
                 'greet' => $g['greet'] !== '' ? $g['greet'] : 'Hadirin',
                 'created' => $g['created'],
                 'regs' => array_values($g['regs']),
                 'pending_count' => count($pending),
+                'is_done' => count($pending) === 0,
             ];
         }
+        /* Pending dulu, baru done — supaya antrian kerja tetap di atas */
+        usort($tasks, function ($a, $b) {
+            if ($a['is_done'] === $b['is_done']) {
+                return strcmp($a['created'], $b['created']);
+            }
+            return $a['is_done'] ? 1 : -1;
+        });
         return $tasks;
     }
 

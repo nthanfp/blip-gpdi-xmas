@@ -47,6 +47,11 @@
                         <label class="mb-0 mr-2"><i class="fas fa-envelope-open-text mr-1"></i> Message Type</label>
                         <select class="form-control form-control-sm d-inline-block" id="waType" style="width:auto;"></select>
                     </div>
+                    <div class="mr-3 mb-1">
+                        <label class="mb-0 mr-2"><i class="fas fa-search mr-1"></i> Cari nama</label>
+                        <input type="text" class="form-control form-control-sm d-inline-block" id="waSearch"
+                            placeholder="nama penerima..." autocomplete="off" style="width:200px;">
+                    </div>
                     <div class="wa-progress ml-auto mb-1" id="waStats">
                         <span class="badge badge-success">0 done</span>
                         <span class="badge badge-warning">0 pending</span>
@@ -154,14 +159,33 @@
             };
 
             let msgtypeid = 0;
-            let tasks = [];
+            let allTasks = [];   /* penuh dari server */
+            let tasks = [];      /* terfilter search */
             let currentIndex = 0;
+            let searchQ = '';
 
             const escapeHtml = (v) => $('<div>').text(v == null ? '' : String(v)).html()
 
             /* tampil \n literal sebagai baris baru saat pre-wrap */
             /* pesan dari server sudah newline asli — tampilkan apa adanya */
             const displayMsg = (s) => escapeHtml(String(s || '').replace(/\\n/g, '\n'))
+
+            const applySearch = () => {
+                const q = searchQ.toLowerCase()
+                if (!q) {
+                    /* Tanpa search: hanya pending (antrian kerja) */
+                    tasks = allTasks.filter(t => !t.is_done)
+                } else {
+                    /* Dengan search: termasuk yang sudah done (bisa diulang) */
+                    tasks = allTasks.filter(function (t) {
+                        const hay = ((t.greet || '') + ' ' + (t.phone || '') + ' ' +
+                            (t.regs || []).map(r => (r.names || '') + ' ' + (r.ref_code || '')).join(' ')).toLowerCase()
+                        return hay.indexOf(q) !== -1
+                    })
+                }
+                currentIndex = 0
+                renderCurrent()
+            }
 
             const renderStats = (st) => {
                 $('#waStats').html(
@@ -183,7 +207,8 @@
                 if (currentIndex >= tasks.length) currentIndex = 0
                 const t = tasks[currentIndex]
                 $('#waIndex').text((currentIndex + 1) + ' / ' + tasks.length)
-                $('#waName').text(t.greet || '-')
+                $('#waName').html(escapeHtml(t.greet || '-') +
+                    (t.is_done ? ' <span class="badge badge-success">DONE</span>' : ''))
                 $('#waPhone').text(t.phone)
                 $('#waMessage').html(displayMsg(t.message))
                 $('#btnWaSend').attr('href', '#') // handled in click (window.open)
@@ -196,9 +221,10 @@
                         return
                     }
                     tasks = res.tasks || []
+                    allTasks = tasks
                     currentIndex = 0
                     renderStats(res.stats || { done: 0, pending: 0, total: 0 })
-                    renderCurrent()
+                    applySearch()
                 }).fail(function () {
                     Swal.fire('Error', 'Server error', 'error')
                 })
@@ -222,6 +248,16 @@
             $('#waType').on('change', function () {
                 msgtypeid = Number($(this).val()) || 0
                 loadTasks()
+            })
+
+            let searchTimer = null
+            $('#waSearch').on('input', function () {
+                clearTimeout(searchTimer)
+                const v = $(this).val()
+                searchTimer = setTimeout(function () {
+                    searchQ = String(v || '').trim()
+                    applySearch()
+                }, 250)
             })
 
             const currentCodes = () => {
