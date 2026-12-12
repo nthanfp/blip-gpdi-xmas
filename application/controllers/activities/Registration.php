@@ -84,7 +84,13 @@ class Registration extends CI_Controller
         $per_page = $this->input->post('per_page', true) ?: $this->input->get('per_page', true) ?: 25;
         $search = $this->input->post('search', true) ?: $this->input->get('search', true) ?: '';
         $floor = $this->input->post('floor', true) ?: $this->input->get('floor', true) ?: '';
-        $status = $this->input->post('status', true) ?: $this->input->get('status', true) ?: '';
+        $status = $this->input->post('status', true);
+        if ($status === null || $status === false) {
+            $status = $this->input->get('status', true);
+        }
+        if ($status === null || $status === false) {
+            $status = '';
+        }
         $sort_by = $this->input->post('sort_by', true) ?: $this->input->get('sort_by', true) ?: 'date';
         $sort_order = $this->input->post('sort_order', true) ?: $this->input->get('sort_order', true) ?: 'desc';
 
@@ -116,7 +122,13 @@ class Registration extends CI_Controller
         $per_page = $this->input->post('per_page', true) ?: $this->input->get('per_page', true) ?: 25;
         $search = $this->input->post('search', true) ?: $this->input->get('search', true) ?: '';
         $floor = $this->input->post('floor', true) ?: $this->input->get('floor', true) ?: '';
-        $status = $this->input->post('status', true) ?: $this->input->get('status', true) ?: '';
+        $status = $this->input->post('status', true);
+        if ($status === null || $status === false) {
+            $status = $this->input->get('status', true);
+        }
+        if ($status === null || $status === false) {
+            $status = '';
+        }
         $age_min = $this->input->post('age_min', true) ?: $this->input->get('age_min', true) ?: '';
         $age_max = $this->input->post('age_max', true) ?: $this->input->get('age_max', true) ?: '';
         $sort_by = $this->input->post('sort_by', true) ?: $this->input->get('sort_by', true) ?: 'date';
@@ -136,7 +148,13 @@ class Registration extends CI_Controller
         $per_page = $this->input->post('per_page', true) ?: $this->input->get('per_page', true) ?: 25;
         $search = $this->input->post('search', true) ?: $this->input->get('search', true) ?: '';
         $floor = $this->input->post('floor', true) ?: $this->input->get('floor', true) ?: '';
-        $status = $this->input->post('status', true) ?: $this->input->get('status', true) ?: '';
+        $status = $this->input->post('status', true);
+        if ($status === null || $status === false) {
+            $status = $this->input->get('status', true);
+        }
+        if ($status === null || $status === false) {
+            $status = '';
+        }
         $sort_by = $this->input->post('sort_by', true) ?: $this->input->get('sort_by', true) ?: 'phone';
         $sort_order = $this->input->post('sort_order', true) ?: $this->input->get('sort_order', true) ?: 'asc';
 

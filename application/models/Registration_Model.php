@@ -114,9 +114,9 @@ class Registration_Model extends CI_Model
 
         $sql = 'SELECT r.registrationid, r.phone, r.floor, r.status, r.ref_code, r.created_date,
                        f.name AS floor_name,
-                       COUNT(a.attendeeid) AS attendee_count,
+                       COUNT(CASE WHEN a.status <> 2 THEN a.attendeeid END) AS attendee_count,
                        SUM(CASE WHEN a.status = 1 THEN 1 ELSE 0 END) AS confirmed_count,
-                       GROUP_CONCAT(a.name ORDER BY a.is_primary DESC, a.attendeeid ASC SEPARATOR ", ") AS attendee_names
+                       GROUP_CONCAT(CASE WHEN a.status <> 2 THEN a.name END ORDER BY a.is_primary DESC, a.attendeeid ASC SEPARATOR ", ") AS attendee_names
                 FROM ' . $this->_table . ' r
                 LEFT JOIN set_xmas_floor f ON f.floor = r.floor
                 LEFT JOIN ' . $this->_attendee . ' a ON a.registrationid = r.registrationid'
@@ -310,7 +310,7 @@ class Registration_Model extends CI_Model
 
         /* Nama parent = attendee pertama (is_primary DESC, attendeeid ASC) */
         $sql = 'SELECT r.registrationid, r.phone, r.floor, r.status, r.ref_code, r.created_date,
-                       COUNT(a.attendeeid) AS attendee_count,
+                       COUNT(CASE WHEN a.status <> 2 THEN a.attendeeid END) AS attendee_count,
                        SUM(CASE WHEN a.status = 1 THEN 1 ELSE 0 END) AS confirmed_count
                 FROM ' . $this->_table . ' r
                 LEFT JOIN ' . $this->_attendee . ' a ON a.registrationid = r.registrationid
@@ -897,7 +897,9 @@ class Registration_Model extends CI_Model
         $floors = $this->db->order_by('floor', 'ASC')->get('set_xmas_floor')->result();
 
         $peopleByFloor = $this->db->query(
-            'SELECT r.floor, COUNT(a.attendeeid) AS people
+            'SELECT r.floor, COUNT(a.attendeeid) AS people,
+                    SUM(CASE WHEN a.status = 1 THEN 1 ELSE 0 END) AS confirmed,
+                    SUM(CASE WHEN a.status = 0 THEN 1 ELSE 0 END) AS pending
              FROM ' . $this->_table . ' r
              JOIN ' . $this->_attendee . ' a ON a.registrationid = r.registrationid
              WHERE r.status <> 2 AND a.status <> 2
@@ -906,7 +908,11 @@ class Registration_Model extends CI_Model
 
         $map = [];
         foreach ($peopleByFloor as $p) {
-            $map[(int) $p->floor] = (int) $p->people;
+            $map[(int) $p->floor] = [
+                'people' => (int) $p->people,
+                'confirmed' => (int) $p->confirmed,
+                'pending' => (int) $p->pending,
+            ];
         }
 
         /* Kursi yang ditahan booking aktif (act_xmas_booking, status = 0) */
@@ -915,13 +921,16 @@ class Registration_Model extends CI_Model
 
         $floor_stats = [];
         foreach ($floors as $f) {
-            $registered = isset($map[(int) $f->floor]) ? $map[(int) $f->floor] : 0;
+            $mf = isset($map[(int) $f->floor]) ? $map[(int) $f->floor] : ['people' => 0, 'confirmed' => 0, 'pending' => 0];
+            $registered = (int) $mf['people'];
             $booked = isset($bookedMap[(int) $f->floor]) ? $bookedMap[(int) $f->floor] : 0;
             $floor_stats[] = [
                 'floor' => (int) $f->floor,
                 'name' => $f->name,
                 'capacity' => (int) $f->capacity,
                 'registered' => $registered,
+                'confirmed' => (int) $mf['confirmed'],
+                'pending' => (int) $mf['pending'],
                 'booked' => $booked,
                 'remaining' => max(0, (int) $f->capacity - $registered - $booked)
             ];

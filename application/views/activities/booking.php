@@ -307,6 +307,10 @@
                                 <span class="text-muted small font-weight-semibold">Total Held</span>
                                 <span id="respHeld">-</span>
                             </div>
+                            <div class="d-flex justify-content-between align-items-start py-1" id="respSeatsListRow">
+                                <span class="text-muted small font-weight-semibold text-nowrap mr-2">Seats</span>
+                                <span id="respSeatList" class="text-right" style="word-break:break-all;">-</span>
+                            </div>
                         </div>
                         <div class="table-responsive">
                             <table class="table table-sm table-striped mb-0" style="border-top:0;border-bottom:0;">
@@ -412,10 +416,10 @@
                     <th class="d-none">ID</th>
                     ${thSort('type', 'Type', '70px')}
                     ${thSort('floor', 'Floor', '90px')}
-                    ${thSort('seats', 'Seats', '70px')}
                     ${thSort('tag', 'Tag', '90px')}
                     ${thSort('name', 'Name')}
                     ${thSort('phone', 'Phone', '120px')}
+                    ${thSort('seats', 'Seats', '80px')}
                     ${thSort('status', 'Status', '80px')}
                     ${thSort('modified', 'Modified')}
                     <th class="text-right text-nowrap">Action</th>`)
@@ -541,19 +545,24 @@
                             ? ' <span class="badge badge-success" title="Confirmed">&#10003;</span>'
                             : '')
                     const heldTotal = type === 'public' && maxR ? row.seats * maxR : null
-                    const seatsLabel = heldTotal !== null
-                        ? `<span class="text-nowrap" title="${escapeHtml(row.seats)} seats × ${maxR} responses">${heldTotal}</span>`
-                        : escapeHtml(row.seats)
+                    const totalNeeded = heldTotal !== null ? heldTotal : Number(row.seats)
+                    const assignedSeats = Number(row.assigned_seats || 0)
+                    /* Sudah ada kursi fisik: tampilkan x/y (x = ter-assign, y = total dibutuhkan) */
+                    const seatsLabel = assignedSeats > 0
+                        ? `<span class="text-nowrap" title="${assignedSeats} assigned / ${totalNeeded} seats">${assignedSeats}/${totalNeeded}</span>`
+                        : (heldTotal !== null
+                            ? `<span class="text-nowrap" title="${escapeHtml(row.seats)} seats × ${maxR} responses">${heldTotal}</span>`
+                            : escapeHtml(row.seats))
                     return `
                     <tr>
                         <td><input type="checkbox" class="row-check" data-id="${escapeHtml(id)}" data-name="${escapeHtml(row.name)}" data-url="${escapeHtml(invUrl)}" ${checked}></td>
                         <td class="d-none">${escapeHtml(row.bookingid)}</td>
                         <td class="text-nowrap">${typeBadge}</td>
                         <td class="text-nowrap">${escapeHtml(floorName(row.floor))}</td>
-                        <td class="text-nowrap">${seatsLabel}</td>
                         <td class="text-nowrap">${escapeHtml(row.tag || '')}</td>
                         <td class="text-nowrap">${escapeHtml(row.name)}${filledBadge}${(row.confirmed_count !== null && row.confirmed_count !== undefined && row.confirmed_count !== '' && type === 'private') ? ` <span class="badge badge-success" title="Confirmed attendance">&#10003; ${escapeHtml(row.confirmed_count)}</span>` : ''}</td>
                         <td class="text-nowrap">${row.phone ? escapeHtml(row.phone) : '<span class="text-muted">&mdash;</span>'}</td>
+                        <td class="text-nowrap">${seatsLabel}</td>
                         <td class="text-nowrap">${statusBadge(row.status)}</td>
                         <td class="text-nowrap">${escapeHtml(formatDate(row.modified_date || row.created_date))}</td>
                         <td class="text-right text-nowrap">
@@ -993,12 +1002,16 @@
                         const bName = String(b.name || name || '')
                         const seats = Number(b.seats || 0)
 
-                        $('#respType').html(type === 'public'
-                            ? '<span class="badge badge-info">Public</span>'
-                            : '<span class="badge badge-secondary">Private</span>')
-                        $('#respFloor').text(floorName(b.floor))
-                        $('#respFilled').text(filled + ' / ' + maxR)
-                        $('#respSeats').text(seats + ' seat(s)')
+                $('#respType').html(type === 'public'
+                    ? '<span class="badge badge-info">Public</span>'
+                    : '<span class="badge badge-secondary">Private</span>')
+                $('#respFloor').text(floorName(b.floor))
+                $('#respFilled').text(filled + ' / ' + maxR)
+                $('#respSeats').text(seats + ' seat(s)')
+                const seatsList = b.seats_list || []
+                $('#respSeatList').html(seatsList.length
+                    ? seatsList.map(sn => `<span class="badge badge-light border mr-1">${escapeHtml(sn)}</span>`).join('')
+                    : '<span class="text-muted">No seats assigned yet</span>')
                         if (type === 'public') {
                             $('#respHeldRow').removeClass('d-none')
                             $('#respHeld').text((seats * maxR) + ' seat(s)')

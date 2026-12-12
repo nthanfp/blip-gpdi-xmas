@@ -312,6 +312,20 @@ class Booking extends CI_Controller
             ]];
         }
 
+        /* Daftar kursi fisik (kode sekunder A1/B2… — fallback nomor utama) */
+        $seat_rows = $this->db->query(
+            'SELECT seat_number FROM act_seating_seat
+             WHERE bookingid = ?
+             ORDER BY floor_id, seat_number',
+            [$id]
+        )->result();
+        $sec_map = $this->Registration_Model->seat_sec_map((int) $booking->floor);
+        $seats_list = [];
+        foreach ($seat_rows as $sr) {
+            $sn = (int) $sr->seat_number;
+            $seats_list[] = isset($sec_map[$sn]) ? $sec_map[$sn] : (string) $sn;
+        }
+
         $this->respond([
             'success' => true,
             'message' => 'Responses retrieved successfully',
@@ -323,6 +337,7 @@ class Booking extends CI_Controller
                 'type' => $type,
                 'max_responses' => $max_responses,
                 'status' => (int) $booking->status,
+                'seats_list' => $seats_list,
                 'responses' => $responses
             ]
         ]);

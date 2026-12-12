@@ -200,8 +200,10 @@ class Booking_Model extends CI_Model
             ? ', COUNT(br.responseid) AS response_count, COALESCE(SUM(br.seats), 0) AS filled_seats'
             : ', 0 AS response_count, 0 AS filled_seats';
         $type_cols = $has_type ? ', b.type, b.max_responses' : ", 'private' AS type, NULL AS max_responses";
+        /* Jumlah kursi fisik yang sudah di-assign di Seating Layout */
+        $assigned_cols = ', (SELECT COUNT(*) FROM act_seating_seat s WHERE s.bookingid = b.bookingid) AS assigned_seats';
 
-        $this->db->select('b.*, f.name AS floor_name' . $type_cols . $resp_cols, false);
+        $this->db->select('b.*, f.name AS floor_name' . $type_cols . $resp_cols . $assigned_cols, false);
         $this->db->from($this->_table . ' b');
         $this->db->join('set_xmas_floor f', 'f.floor = b.floor', 'left');
         if ($resp_join !== '') {

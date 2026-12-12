@@ -117,13 +117,14 @@
                     </div>
                 </div>
                 <div class="card-body py-2 px-2 border-bottom">
+                    <!-- Filter 1 row utama; age bisa turun baris, tombol selalu paling kanan (ml-auto) -->
                     <div class="row">
                         <div class="col-12 col-md-4 mb-2">
                             <label class="mb-0">Search</label>
                             <input type="text" class="form-control form-control-sm" id="search"
                                 placeholder="Phone / code / attendee name..." autocomplete="off">
                         </div>
-                        <div class="col-12 col-md-2 mb-2">
+                        <div class="col-6 col-md-2 mb-2">
                             <label class="mb-0">Floor</label>
                             <select class="form-control form-control-sm" id="filterFloor">
                                 <option value="">All</option>
@@ -131,7 +132,7 @@
                                 <option value="2">Floor 2</option>
                             </select>
                         </div>
-                        <div class="col-6 col-md-3 mb-2">
+                        <div class="col-6 col-md-2 mb-2">
                             <label class="mb-0">Status</label>
                             <select class="form-control form-control-sm" id="filterStatus">
                                 <option value="">All</option>
@@ -140,15 +141,15 @@
                                 <option value="2">Cancelled</option>
                             </select>
                         </div>
-                        <div class="col-6 col-md-1 mb-2" id="ageMinWrap">
+                        <div class="col-6 col-md-2 mb-2" id="ageMinWrap">
                             <label class="mb-0">Age min</label>
                             <input type="number" class="form-control form-control-sm" id="ageMin" min="0" max="120" placeholder="0" autocomplete="off">
                         </div>
-                        <div class="col-6 col-md-1 mb-2" id="ageMaxWrap">
+                        <div class="col-6 col-md-2 mb-2" id="ageMaxWrap">
                             <label class="mb-0">Age max</label>
                             <input type="number" class="form-control form-control-sm" id="ageMax" min="0" max="120" placeholder="120" autocomplete="off">
                         </div>
-                        <div class="col-6 col-md-1 mb-2">
+                        <div class="col-6 col-md-2 mb-2">
                             <label class="mb-0">Show</label>
                             <select class="form-control form-control-sm" id="perPage">
                                 <option value="10">10</option>
@@ -156,13 +157,13 @@
                                 <option value="50">50</option>
                             </select>
                         </div>
-                        <div class="col-md-2 mb-2">
-                            <label class="mb-0">&nbsp;</label>
+                        <div class="col-6 col-md-2 mb-2 ml-md-auto">
+                            <label class="mb-0 d-none d-md-block">&nbsp;</label>
                             <div class="d-flex justify-content-end">
-                                <button type="button" class="btn px-3 mr-1 btn-sm btn-secondary w-100" id="btnReset">
+                                <button type="button" class="btn px-3 mr-1 btn-sm btn-secondary" id="btnReset">
                                     <i class="fas fa-undo"></i> Reset
                                 </button>
-                                <button type="button" class="btn px-3 btn-sm btn-primary w-100" id="btnApply">
+                                <button type="button" class="btn px-3 btn-sm btn-primary" id="btnApply">
                                     <i class="fas fa-check"></i> Apply
                                 </button>
                             </div>

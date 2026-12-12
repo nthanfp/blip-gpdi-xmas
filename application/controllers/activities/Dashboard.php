@@ -318,8 +318,8 @@ class Dashboard extends CI_Controller
         return '
 			<tr>
                 <td class="headertd" width="670"></td>
-                <td class="headertd" width="150" style="text-align:right;">Lantai 1</td>
-                <td class="headertd" width="150" style="text-align:right;">Lantai 2</td>
+                <td class="headertd" width="150" style="text-align:right;">LANTAI 1</td>
+                <td class="headertd" width="150" style="text-align:right;">LANTAI 2</td>
             </tr>';
     }
 
@@ -362,19 +362,25 @@ class Dashboard extends CI_Controller
         $rem2 = $num($f2, 'remaining');
 
         $e = function ($v) {
-            return htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+            return strtoupper(htmlspecialchars($v, ENT_QUOTES, 'UTF-8'));
         };
 
         $rows = '';
-        $rows .= "<tr><td width='670' style='font-weight:bold;'>Registration</td><td width='150'></td><td width='150'></td></tr>";
-        $rows .= "<tr><td width='670' style='padding-left:40px;'>Jumlah Pendaftar</td>"
+        $rows .= "<tr><td width='670' style='font-weight:bold;'>REGISTRATION</td><td width='150'></td><td width='150'></td></tr>";
+        $rows .= "<tr><td width='670' style='padding-left:40px;'>JUMLAH PENDAFTAR</td>"
             . "<td width='150' style='text-align:right;'>{$reg1}</td>"
             . "<td width='150' style='text-align:right;'>{$reg2}</td></tr>";
+        $rows .= "<tr><td width='670' style='padding-left:40px;'>SUDAH KONFIRMASI</td>"
+            . "<td width='150' style='text-align:right;'>" . $num($f1, 'confirmed') . "</td>"
+            . "<td width='150' style='text-align:right;'>" . $num($f2, 'confirmed') . "</td></tr>";
+        $rows .= "<tr><td width='670' style='padding-left:40px;'>BELUM KONFIRMASI</td>"
+            . "<td width='150' style='text-align:right;'>" . $num($f1, 'pending') . "</td>"
+            . "<td width='150' style='text-align:right;'>" . $num($f2, 'pending') . "</td></tr>";
 
-        $rows .= "<tr><td width='670' style='font-weight:bold;'>Booking &amp; Invitation</td><td width='150'></td><td width='150'></td></tr>";
+        $rows .= "<tr><td width='670' style='font-weight:bold;'>BOOKING &amp; INVITATION</td><td width='150'></td><td width='150'></td></tr>";
         $booking_list = isset($d['booking_list']) ? $d['booking_list'] : [];
         if (count($booking_list) === 0) {
-            $rows .= "<tr><td width='670' style='padding-left:40px;color:#777;'>Tidak ada booking aktif</td>"
+            $rows .= "<tr><td width='670' style='padding-left:40px;color:#777;'>TIDAK ADA BOOKING AKTIF</td>"
                 . "<td width='150' style='text-align:right;color:#777;'>-</td>"
                 . "<td width='150' style='text-align:right;color:#777;'>-</td></tr>";
         } else {
@@ -393,13 +399,13 @@ class Dashboard extends CI_Controller
         }
 
         $rows .= "<tr><td colspan='3' style='border-top:3px solid #343a40;padding:0;height:0;'></td></tr>";
-        $rows .= "<tr style='font-weight:bold;'><td width='670'>Total Kursi</td>"
+        $rows .= "<tr style='font-weight:bold;'><td width='670'>TOTAL KURSI</td>"
             . "<td width='150' style='text-align:right;'>{$cap1}</td>"
             . "<td width='150' style='text-align:right;'>{$cap2}</td></tr>";
-        $rows .= "<tr style='font-weight:bold;'><td width='670'>Total Terisi</td>"
+        $rows .= "<tr style='font-weight:bold;'><td width='670'>TOTAL TERISI</td>"
             . "<td width='150' style='text-align:right;'>{$used1}</td>"
             . "<td width='150' style='text-align:right;'>{$used2}</td></tr>";
-        $rows .= "<tr style='font-weight:bold;'><td width='670'>Sisa Kursi</td>"
+        $rows .= "<tr style='font-weight:bold;'><td width='670'>SISA KURSI</td>"
             . "<td width='150' style='text-align:right;'>{$rem1}</td>"
             . "<td width='150' style='text-align:right;'>{$rem2}</td></tr>";
 

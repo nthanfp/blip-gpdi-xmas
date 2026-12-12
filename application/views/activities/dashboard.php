@@ -636,6 +636,10 @@
                 let html = '<tr class="font-weight-bold"><td>Registration</td><td></td><td></td></tr>'
                 html += '<tr><td class="text-nowrap" style="padding-left:40px;">Jumlah Pendaftar</td>' +
                     `<td class="text-center">${reg(f1)}</td><td class="text-center">${reg(f2)}</td></tr>`
+                html += '<tr><td class="text-nowrap" style="padding-left:40px;">Sudah Konfirmasi</td>' +
+                    `<td class="text-center">${Number(f1 && f1.confirmed || 0)}</td><td class="text-center">${Number(f2 && f2.confirmed || 0)}</td></tr>`
+                html += '<tr><td class="text-nowrap" style="padding-left:40px;">Belum Konfirmasi</td>' +
+                    `<td class="text-center">${Number(f1 && f1.pending || 0)}</td><td class="text-center">${Number(f2 && f2.pending || 0)}</td></tr>`
 
                 html += '<tr class="font-weight-bold"><td>Booking &amp; Invitation</td><td></td><td></td></tr>'
                 if (list.length === 0) {
