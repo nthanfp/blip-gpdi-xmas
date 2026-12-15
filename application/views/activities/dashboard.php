@@ -373,6 +373,14 @@
                                                 <a class="btn btn-xs btn-outline-secondary" href="<?= site_url('activities/dashboard/data_export_contacts?format=template') ?>" title="Download"><i class="fas fa-download"></i> Download</a>
                                             </td>
                                         </tr>
+                                        <tr>
+                                            <td class="text-center"><i class="fas fa-th text-primary"></i></td>
+                                            <td><b>Seat Grid (Canva)</b> <small class="text-muted">(.csv)</small></td>
+                                            <td class="text-muted d-none d-md-table-cell">15 slot per baris — Bulk Create Canva (1 baris = 1 halaman)</td>
+                                            <td class="text-right">
+                                                <a class="btn btn-xs btn-outline-primary" href="<?= site_url('activities/dashboard/data_export_seats') ?>" title="Download"><i class="fas fa-download"></i> Download</a>
+                                            </td>
+                                        </tr>
                                     </tbody>
                                 </table>
                             </div>

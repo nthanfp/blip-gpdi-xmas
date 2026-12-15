@@ -262,4 +262,332 @@ class Layout extends CI_Controller
         }
         $this->json_response($res['success'], $res['message'], $res['data'] ?? null);
     }
+
+    /* ===== Print daftar kursi terisi: No. Kursi / Nama / Kode Pendaftaran ===== */
+
+    private function print_title()
+    {
+        return 'Daftar Nomor Kursi Terisi';
+    }
+
+    /* Header 2 kolom (2×4 kolom + spacer 24) — lebar total 970, sejajar dgn .cols di body.
+       Tiap sisi: No.(40) + No. Kursi(90) + Nama(243) + Kode(100) = 473; 473×2 + 24 = 970 */
+    /* Header 2 kolom (2×4 kolom + spacer 24) — lebar total 970, sejajar dgn .cols di body.
+       Tiap sisi: No.(40) + No. Kursi(90) + Nama(243) + Kode(100) = 473; 473×2 + 24 = 970 */
+    private function print_header_row()
+    {
+        $side = '
+                <td class="headertd" width="40" valign="middle" style="vertical-align: middle;">No.</td>
+                <td class="headertd" width="60" valign="middle" style="vertical-align: middle;">No.<br>Kursi</td>
+                <td class="headertd" width="273" valign="middle" style="vertical-align: middle;">Nama</td>
+                <td class="headertd" width="100" valign="middle" style="vertical-align: middle;">Kode Pendaftaran</td>';
+
+        return '
+		<tr>' . $side . '
+                <td width="24"></td>' . $side . '
+            </tr>';
+    }
+
+    private function print_code_cell($code_raw)
+    {
+        $code = trim((string) $code_raw);
+        if ($code === '') {
+            return '-';
+        }
+        return '<span class="print-code">' . htmlspecialchars($code, ENT_QUOTES, 'UTF-8') . '</span>';
+    }
+
+    private function print_name($value)
+    {
+        $name = preg_replace('/\s+/', ' ', trim((string) $value));
+        if ($name === '') {
+            return '-';
+        }
+
+        $name = function_exists('mb_strtoupper')
+            ? mb_strtoupper($name, 'UTF-8')
+            : strtoupper($name);
+
+        // Normalisasi spasi di dalam kurung angka, misal "( 2 )" -> "(2)"
+        $name = preg_replace('/\(\s*(\d+)\s*\)/', '($1)', $name);
+
+        $words = explode(' ', $name);
+        if (count($words) > 2) {
+            $result = [$words[0], $words[1]];
+            for ($i = 2; $i < count($words); $i++) {
+                if (preg_match('/^\(\d+\)$/', $words[$i])) {
+                    $result[] = $words[$i];
+                } else {
+                    $result[] = function_exists('mb_substr')
+                        ? mb_substr($words[$i], 0, 1, 'UTF-8')
+                        : substr($words[$i], 0, 1);
+                }
+            }
+            $name = implode(' ', $result);
+        }
+
+        return htmlspecialchars($name, ENT_QUOTES, 'UTF-8');
+    }
+
+    /* Kursi terisi = attendee non-cancelled (status<>2) atau booking.
+       Nomor kursi = kode sekunder (A1.., G1.. — unik antar lantai), fallback nomor utama.
+       Urut per group sekunder: huruf (A..J) dulu, lalu nomor naik — A bersein, dst.
+       Grup = registrasi multi-kursi / booking multi-kursi. */
+    private function print_occupied_rows()
+    {
+        $this->load->model('Registration_Model');
+
+        $q = $this->db->query(
+            'SELECT s.floor_id, s.seat_number, s.registrationid, s.bookingid,
+                    a.status AS attendee_status, a.name AS attendee_name,
+                    r.ref_code, b.name AS booking_name
+             FROM act_seating_seat s
+             LEFT JOIN act_xmas_attendee a ON a.attendeeid = s.attendeeid
+             LEFT JOIN act_xmas_registration r ON r.registrationid = s.registrationid
+             LEFT JOIN act_xmas_booking b ON b.bookingid = s.bookingid
+             ORDER BY s.floor_id, s.seat_number'
+        );
+
+        $rows = [];
+        foreach ($q->result_array() as $sr) {
+            $att_ok = $sr['attendee_status'] !== null && (int) $sr['attendee_status'] !== 2;
+            $bid = (int) ($sr['bookingid'] ?? 0);
+            if (!$att_ok && $bid <= 0) {
+                continue;
+            }
+            $sr['_att_ok'] = $att_ok;
+            $sr['_group'] = $att_ok
+                ? ((int) ($sr['registrationid'] ?? 0) > 0 ? 'R' . (int) $sr['registrationid'] : '')
+                : 'B' . $bid;
+            $rows[] = $sr;
+        }
+
+        /* Label kursi = kode sekunder per lantai (A1.., G1..); fallback nomor utama */
+        $sec_maps = [];
+        foreach ($rows as &$sr) {
+            $fid = (int) $sr['floor_id'];
+            if (!isset($sec_maps[$fid])) {
+                $sec_maps[$fid] = $this->Registration_Model->seat_sec_map($fid);
+            }
+            $seat_no = (int) $sr['seat_number'];
+            $code = $sec_maps[$fid][$seat_no] ?? null;
+            if ($code !== null) {
+                $sr['_label'] = $code;
+                $sr['_letter'] = substr($code, 0, 1);
+                $sr['_num'] = (int) substr($code, 1);
+            } else {
+                $sr['_label'] = (string) $seat_no;
+                $sr['_letter'] = 'Z';
+                $sr['_num'] = $seat_no;
+            }
+        }
+        unset($sr);
+
+        /* Urut per group sekunder: huruf (A..J) dulu — A bersein, dst — lalu nomor naik */
+        usort($rows, function ($a, $b) {
+            if ($a['_letter'] !== $b['_letter']) {
+                return strcmp($a['_letter'], $b['_letter']);
+            }
+            return $a['_num'] <=> $b['_num'];
+        });
+
+        /* Jumlah kursi per grup — parent baru di-bold kalau grup >1 kursi (sama dgn print Group) */
+        $counts = [];
+        foreach ($rows as $sr) {
+            if ($sr['_group'] !== '') {
+                $counts[$sr['_group']] = ($counts[$sr['_group']] ?? 0) + 1;
+            }
+        }
+
+        return [$rows, $counts];
+    }
+
+    public function data_print()
+    {
+        if (!$this->guard_menu_access($this->_menuid, 'print')) {
+            return;
+        }
+
+        $this->log_activity('PRINT', 'Print daftar kursi terisi');
+
+        $pages = site_url('activities/layout/data_printhtml');
+        $head = site_url('activities/layout/data_printhead');
+        $current_user = $this->Auth_Model->current_user();
+        $username = $current_user ? $current_user->username : 'Unknown';
+        /* top 26mm: header 2 baris (judul + header kolom 2 sisi) lebih tinggi dari print lain */
+        topdf($pages, $head, 26, 0, 0, 0, $username);
+    }
+
+    public function data_printhead()
+    {
+        if (!$this->guard_menu_access($this->_menuid, 'print')) {
+            return;
+        }
+
+        $table = '<table border="0" width="970" class="tablerep">' . $this->print_header_row() . '</table>';
+
+        $data['title'] = $this->print_title();
+        $data['table'] = $table;
+
+        $this->load->view('act/act_common_head', $data);
+    }
+
+    public function data_printhtml($filename = '', $ex = 0)
+    {
+        $subperm = ((int) $ex === 1) ? 'export' : 'print';
+        if (!$this->guard_menu_access($this->_menuid, $subperm)) {
+            return;
+        }
+
+        if ((int) $ex === 1) {
+            $this->log_activity('EXPORT', 'Export daftar kursi terisi');
+        }
+
+        list($rows, $counts) = $this->print_occupied_rows();
+
+        // Bagi per 80 row (1 halaman = 40 kolom kiri + 40 kolom kanan)
+        $pages = array_chunk($rows, 80);
+        $total_pages = count($pages);
+
+        $inner = '';
+        $no = 1;
+
+        $render_column = function ($chunk) use (&$no, $counts) {
+            $html = '';
+            $seen = [];
+
+            foreach ($chunk as $sr) {
+                $seat_cell = htmlspecialchars($sr['_label'], ENT_QUOTES, 'UTF-8');
+
+                $group = $sr['_group'];
+                $is_child = ($group !== '' && isset($seen[$group]));
+
+                if ($group !== '') {
+                    $seen[$group] = true;
+                }
+
+                $indent = $is_child ? " style='padding-left:24px'" : '';
+
+                if (!empty($sr['_att_ok'])) {
+                    $name = $this->print_name($sr['attendee_name']);
+
+                    if (!$is_child && ($counts[$group] ?? 0) > 1) {
+                        $name = '<strong>' . $name . '</strong>';
+                    }
+
+                    $code = $this->print_code_cell($sr['ref_code']);
+                } else {
+                    $bn = trim((string) $sr['booking_name']);
+                    $name = htmlspecialchars($bn !== '' ? $bn : '-', ENT_QUOTES, 'UTF-8');
+
+                    if (!$is_child && ($counts[$group] ?? 0) > 1) {
+                        $name = '<strong>' . $name . '</strong>';
+                    }
+
+                    $code = '-';
+                }
+
+                $html .= "
+                <div class='r'>
+                    <div class='c n'>{$no}</div>
+                    <div class='c k'>{$seat_cell}</div>
+                    <div class='c nm'{$indent}>{$name}</div>
+                    <div class='c g'>{$code}</div>
+                </div>";
+
+                $no++;
+            }
+
+            return $html;
+        };
+
+        foreach ($pages as $p_idx => $page_rows) {
+            $cols = array_chunk($page_rows, 40);
+            $left_html = $render_column($cols[0] ?? []);
+            $right_html = $render_column($cols[1] ?? []);
+            $break_style = ($p_idx < $total_pages - 1) ? ' style="page-break-after: always;"' : '';
+
+            $inner .= '
+            <table class="page-grid" width="970" cellspacing="0" cellpadding="0"' . $break_style . '>
+                <tr>
+                    <td class="print-column" width="473" valign="top">' . $left_html . '</td>
+                    <td width="24"></td>
+                    <td class="print-column" width="473" valign="top">' . $right_html . '</td>
+                </tr>
+            </table>';
+        }
+
+        $table = '
+    <style>
+        .cols {
+            width: 970px;
+            font-family: "Segoe UI", Calibri, Arial, Helvetica, sans-serif;
+            font-size: 11pt;
+            color: #1a1a1a;
+        }
+
+        .page-grid {
+            width: 970px;
+            border-collapse: collapse;
+            table-layout: fixed;
+        }
+
+        .print-column {
+            width: 473px;
+            vertical-align: top;
+        }
+
+        .cols .r {
+            display: table;
+            table-layout: fixed;
+            width: 100%;
+            page-break-inside: avoid;
+        }
+
+        .cols .r:nth-child(even) {
+            background: #f4f7f4;
+        }
+
+        .cols .c {
+            display: table-cell;
+            padding: 4px 6px;
+            border-bottom: 1px solid #e2e6e2;
+            vertical-align: top;
+            overflow: hidden;
+            box-sizing: border-box;
+            -webkit-box-sizing: border-box;
+        }
+
+        /* Disamakan dgn print_header_row(): 40 + 90 + 243 + 100 = 473 */
+        /* Total: 40 + 60 + 273 + 100 = 473 */
+        .cols .n {
+            width: 40px;
+            white-space: nowrap;
+        }
+
+        .cols .k {
+            width: 60px;
+            white-space: nowrap;
+        }
+
+        .cols .nm {
+            width: 273px;
+            word-wrap: break-word;
+        }
+
+        .cols .g {
+            width: 100px;
+            white-space: nowrap;
+        }
+    </style>
+
+    <div class="cols">' . $inner . '</div>';
+
+        $output['title'] = $this->print_title();
+        $output['table'] = $table;
+        $output['ex'] = $ex;
+        $output['filename'] = $filename;
+
+        $this->load->view('act/common_print', $output);
+    }
 }

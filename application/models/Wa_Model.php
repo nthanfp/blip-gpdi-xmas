@@ -96,6 +96,85 @@ class Wa_Model extends CI_Model
         return $tasks;
     }
 
+    /* Pending tasks untuk jenis pesan scope=booking: grup per no HP dari booking
+       dgn tag tertentu (status aktif). ref_code sintetis 'BK{bookingid}' dipakai
+       utk tracking di act_wa_done. Booking tanpa HP tetap muncul (kirim manual). */
+    public function booking_tasks($msgtypeid, $tag)
+    {
+        $msgtypeid = (int) $msgtypeid;
+        $rows = $this->db->query(
+            "SELECT b.bookingid, b.name, b.phone, b.created_date,
+                    (SELECT COUNT(*) FROM act_wa_done d
+                      WHERE d.msgtypeid = ? AND d.ref_code = CONCAT('BK', b.bookingid)) AS is_done
+             FROM act_xmas_booking b
+             WHERE b.status = 0 AND b.tag = ?
+             ORDER BY b.created_date ASC, b.bookingid ASC",
+            [$msgtypeid, trim((string) $tag)]
+        )->result();
+
+        $groups = [];
+        foreach ($rows as $row) {
+            $phone = $this->_normalize_phone($row->phone);
+            $key = $phone !== '' ? $phone : 'nohp:' . $row->bookingid;
+            if (!isset($groups[$key])) {
+                $groups[$key] = [
+                    'phone' => $phone,
+                    'greet' => trim((string) $row->name),
+                    'created' => $row->created_date,
+                    'regs' => [],
+                ];
+            }
+            $groups[$key]['regs'][] = [
+                'ref_code' => 'BK' . $row->bookingid,
+                'names' => trim((string) $row->name),
+                'is_done' => (int) $row->is_done === 1,
+            ];
+        }
+
+        $tasks = [];
+        foreach ($groups as $g) {
+            $pending = array_filter($g['regs'], function ($r) {
+                return !$r['is_done'];
+            });
+            $tasks[] = [
+                'phone' => $g['phone'],
+                'greet' => $g['greet'] !== '' ? $g['greet'] : 'Tamu',
+                'created' => $g['created'],
+                'regs' => array_values($g['regs']),
+                'pending_count' => count($pending),
+                'is_done' => count($pending) === 0,
+            ];
+        }
+        usort($tasks, function ($a, $b) {
+            if ($a['is_done'] === $b['is_done']) {
+                return strcmp($a['created'], $b['created']);
+            }
+            return $a['is_done'] ? 1 : -1;
+        });
+        return $tasks;
+    }
+
+    /* Stats versi booking: total booking aktif dgn tag, done = ref_code 'BK{id}' di act_wa_done */
+    public function booking_stats($msgtypeid, $tag)
+    {
+        $msgtypeid = (int) $msgtypeid;
+        $total = (int) $this->db->query(
+            "SELECT COUNT(*) AS c FROM act_xmas_booking
+             WHERE status = 0 AND tag = ?",
+            [trim((string) $tag)]
+        )->row()->c;
+        $done = (int) $this->db->query(
+            "SELECT COUNT(*) AS c
+             FROM act_wa_done d
+             JOIN act_xmas_booking b
+               ON b.bookingid = CAST(SUBSTRING(d.ref_code, 3) AS UNSIGNED)
+             WHERE d.msgtypeid = ? AND b.status = 0 AND b.tag = ?",
+            [$msgtypeid, trim((string) $tag)]
+        )->row()->c;
+        $done = min($done, $total);
+        return ['total' => $total, 'done' => $done, 'pending' => max(0, $total - $done)];
+    }
+
     public function mark_done($msgtypeid, $ref_codes)
     {
         $msgtypeid = (int) $msgtypeid;

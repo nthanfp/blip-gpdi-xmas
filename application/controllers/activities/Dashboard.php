@@ -78,8 +78,7 @@ class Dashboard extends CI_Controller
 
     /* Export kontak pendaftar → vCard (.vcf) atau CSV — untuk import ke Android/Google Contacts.
        Nama: "GLORY26 - {NAME}" — NAME caps, maks 2 kata penuh, sisanya inisial (NATHANAEL FERRY P R). */
-    public function data_export_contacts()
-    {
+    public function data_export_contacts()    {
         if (!$this->guard_menu_access(108, 'export')) {
             return;
         }
@@ -153,6 +152,51 @@ class Dashboard extends CI_Controller
         }
 
         force_download($filename, $out);
+    }
+
+    /* CSV list tempat duduk untuk Canva Bulk Create: 15 kolom (Item 1..15) per baris = 1 halaman desain.
+       Isi = kode sekunder per lantai (Floor1 A1.., Floor2 G1..), urut per group huruf lalu nomor. */
+    public function data_export_seats()
+    {
+        if (!$this->guard_menu_access(108, 'export')) {
+            return;
+        }
+
+        $this->load->helper('download');
+        $this->load->model('Registration_Model');
+
+        $codes = [];
+        foreach ([1, 2] as $floor) {
+            $map = $this->Registration_Model->seat_sec_map($floor);
+            foreach ($map as $code) {
+                $codes[] = $code;
+            }
+        }
+
+        /* Urut per group: huruf dulu (A..Z), lalu nomor di dalamnya */
+        usort($codes, function ($a, $b) {
+            preg_match('/^([A-Z]+)(\d+)$/', $a, $ma);
+            preg_match('/^([A-Z]+)(\d+)$/', $b, $mb);
+            $c = strcmp($ma[1] ?? '', $mb[1] ?? '');
+            return $c !== 0 ? $c : ((int) ($ma[2] ?? 0)) <=> ((int) ($mb[2] ?? 0));
+        });
+
+        $per_page = 15;
+        $out = '';
+        for ($i = 1; $i <= $per_page; $i++) {
+            $out .= ($i > 1 ? ',' : '') . 'Item ' . $i;
+        }
+        $out .= "\n";
+
+        foreach (array_chunk($codes, $per_page) as $chunk) {
+            $line = [];
+            for ($i = 0; $i < $per_page; $i++) {
+                $line[] = isset($chunk[$i]) ? $chunk[$i] : '';
+            }
+            $out .= implode(',', $line) . "\n";
+        }
+
+        force_download('seats_canva_glory26.csv', $out);
     }
 
     /* "Nathanael Ferry Pratama Rudhi" → "GLORY26 - NATHANAEL FERRY P R"

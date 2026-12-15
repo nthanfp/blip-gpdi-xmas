@@ -724,8 +724,9 @@
             }
             ?>
 
-            <!-- Nomor display toggle (utama vs sekunder) -->
+            <!-- Print daftar kursi terisi + Nomor display toggle (utama vs sekunder) -->
             <div class="d-flex align-items-center mb-2 flex-wrap">
+                <button type="button" class="btn btn-sm btn-outline-secondary mr-3" id="btnPrintSeats"><i class="fas fa-print"></i> Print Seats</button>
                 <small class="text-muted mr-2"><i class="fas fa-tag mr-1"></i> Seat number:</small>
                 <div class="view-toggle" role="group" aria-label="Seat number mode">
                     <button type="button" class="view-btn active" id="btnNumPrimary"><i class="fas fa-hashtag"></i> Primary</button>
@@ -1318,6 +1319,11 @@
             }
             $('#btnNumPrimary').on('click', function () { setNumMode('primary'); });
             $('#btnNumSecondary').on('click', function () { setNumMode('secondary'); });
+
+            /* Print daftar kursi terisi (No. Kursi / Nama / Kode Pendaftaran) */
+            $('#btnPrintSeats').on('click', function () {
+                window.open('<?= site_url("activities/layout/data_print") ?>', '_blank', 'noopener,noreferrer');
+            });
             try {
                 var savedNumMode = localStorage.getItem('seatNumMode');
                 if (savedNumMode === 'secondary' || savedNumMode === 'primary') setNumMode(savedNumMode);

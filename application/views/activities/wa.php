@@ -211,6 +211,7 @@
                     (t.is_done ? ' <span class="badge badge-success">DONE</span>' : ''))
                 $('#waPhone').text(t.phone)
                 $('#waMessage').html(displayMsg(t.message))
+                $('#btnWaSend').prop('disabled', !t.wa_url) /* booking tanpa no HP: kirim manual */
                 $('#btnWaSend').attr('href', '#') // handled in click (window.open)
             }
 
@@ -289,6 +290,7 @@
                 e.preventDefault()
                 if (!tasks.length) return
                 const t = tasks[currentIndex]
+                if (!t.wa_url) return
                 window.open(t.wa_url, '_blank', 'noopener,noreferrer')
             })
 

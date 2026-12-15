@@ -70,11 +70,54 @@ class Wa extends CI_Controller
         }
 
         $type = $this->Wa_Model->msg_type($typeid);
+        $scope = $type && !empty($type['scope']) ? $type['scope'] : 'registration';
+        $template = $type ? (string) $type['template'] : '';
+
+        /* Scope booking: task = booking dgn tag pada template, bukan pendaftar */
+        if ($scope === 'booking') {
+            $tag = isset($type['tag']) && $type['tag'] !== null ? (string) $type['tag'] : '';
+            $tasks = $this->Wa_Model->booking_tasks($typeid, $tag);
+            $stats = $this->Wa_Model->booking_stats($typeid, $tag);
+
+            foreach ($tasks as &$t) {
+                $names = [];
+                $links = [];
+                foreach ($t['regs'] as $r) {
+                    if (!in_array($r['names'], $names, true)) {
+                        $names[] = $r['names'];
+                    }
+                    $links[] = $this->_invitation_url(
+                        (int) str_replace('BK', '', $r['ref_code']),
+                        $r['names']
+                    );
+                }
+                $msg = str_replace(
+                    ['{NAME}', '{LINK}'],
+                    [implode(' & ', $names), implode('\n', $links)],
+                    $template
+                );
+                /* literal \n → newline asli (display browser & wa.me URL) */
+                $msg = str_replace('\n', "\n", $msg);
+                $t['message'] = $msg;
+                $t['wa_url'] = $t['phone'] !== ''
+                    ? 'https://wa.me/' . $t['phone'] . '?text=' . rawurlencode($msg)
+                    : '';
+            }
+            unset($t);
+
+            $this->respond([
+                'success' => true,
+                'type' => $type,
+                'tasks' => array_values($tasks),
+                'stats' => $stats,
+            ]);
+            return;
+        }
+
         $tasks = $this->Wa_Model->pending_tasks($typeid);
         $stats = $this->Wa_Model->stats($typeid);
 
         /* Render pesan per task (template + LIST) */
-        $template = $type ? (string) $type['template'] : '';
         foreach ($tasks as &$t) {
             $blocks = [];
             foreach ($t['regs'] as $r) {
@@ -112,10 +155,19 @@ class Wa extends CI_Controller
         ]);
     }
 
+    /* URL undangan booking — slug HARUS sama dengan Landing::_invitation_slug
+       (lowercase, non-alnum → '-') */
+    private function _invitation_url($bookingid, $name)
+    {
+        $slug = strtolower(trim((string) $name));
+        $slug = preg_replace('/[^a-z0-9]+/', '-', $slug);
+        $slug = trim($slug, '-');
+        return site_url('invitation/' . (int) $bookingid . ($slug !== '' ? '/' . $slug : ''));
+    }
+
     /* Tandai done: semua kode di 1 task (1 no HP) */
     public function data_mark_done()
-    {
-        if (!$this->guard_menu_access($this->_menuid, 'update')) {
+    {        if (!$this->guard_menu_access($this->_menuid, 'update')) {
             return;
         }
         $typeid = (int) $this->input->post('msgtypeid', true);
