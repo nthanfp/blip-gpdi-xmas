@@ -305,6 +305,39 @@ class Registration extends CI_Controller
         $this->respond($result);
     }
 
+    /* Ubah no HP registrasi (dari modal Detail) */
+    public function data_update_phone()
+    {
+        if (!$this->guard_menu_access($this->_menuid, 'update')) {
+            return;
+        }
+
+        $reg_id = (int) $this->input->post('registrationid');
+        $phone = preg_replace('/\D+/', '', (string) $this->input->post('phone'));
+
+        if ($reg_id <= 0) {
+            $this->respond(['success' => false, 'message' => 'Registration ID is required']);
+            return;
+        }
+        if ($phone === '' || strlen($phone) < 8 || strlen($phone) > 16) {
+            $this->respond(['success' => false, 'message' => 'Nomor tidak valid (8-16 digit)']);
+            return;
+        }
+
+        $row = $this->db->get_where('act_xmas_registration', ['registrationid' => $reg_id])->row();
+        if (!$row) {
+            $this->respond(['success' => false, 'message' => 'Registration not found']);
+            return;
+        }
+
+        $old = (string) $row->phone;
+        $this->db->where('registrationid', $reg_id)->update('act_xmas_registration', ['phone' => $phone]);
+
+        $this->log_activity('EDIT', 'Change phone of registration ' . ($row->ref_code ?: '#' . $reg_id)
+            . ' from ' . ($old !== '' ? $old : '-') . ' to ' . $phone);
+        $this->respond(['success' => true, 'message' => 'Nomor berhasil diubah', 'phone' => $phone]);
+    }
+
     public function data_merge()
     {
         if (!$this->guard_menu_access($this->_menuid, 'update')) {

@@ -265,7 +265,7 @@ class Layout extends CI_Controller
 
     /* ===== Print daftar kursi terisi: No. Kursi / Nama / Kode Pendaftaran ===== */
 
-    /* Filter print: type=all|registration|booking (+ tag utk booking) */
+    /* Filter print: type=all|registration|booking (+ tag utk booking), sort=seat|name */
     private function print_params()
     {
         $type = strtolower(trim((string) $this->input->get('type')));
@@ -276,7 +276,11 @@ class Layout extends CI_Controller
         if ($type !== 'booking') {
             $tag = '';
         }
-        return ['type' => $type, 'tag' => $tag];
+        $sort = strtolower(trim((string) $this->input->get('sort')));
+        if (!in_array($sort, ['seat', 'name'], true)) {
+            $sort = 'seat';
+        }
+        return ['type' => $type, 'tag' => $tag, 'sort' => $sort];
     }
 
     private function print_title($params = null)
@@ -284,10 +288,12 @@ class Layout extends CI_Controller
         $params = $params ?: $this->print_params();
         $base = 'Daftar Nomor Kursi Terisi';
         if ($params['type'] === 'registration') {
-            return $base . ' — Registration';
+            $base .= ' — Registration';
+        } elseif ($params['type'] === 'booking') {
+            $base .= ' — Booking' . ($params['tag'] !== '' ? ' (' . $params['tag'] . ')' : '');
         }
-        if ($params['type'] === 'booking') {
-            return $base . ' — Booking' . ($params['tag'] !== '' ? ' (' . $params['tag'] . ')' : '');
+        if (($params['sort'] ?? 'seat') === 'name') {
+            $base .= ' (A-Z Name)';
         }
         return $base;
     }
@@ -420,13 +426,32 @@ class Layout extends CI_Controller
         }
         unset($sr);
 
-        /* Urut per group sekunder: huruf (A..J) dulu — A bersein, dst — lalu nomor naik */
-        usort($rows, function ($a, $b) {
-            if ($a['_letter'] !== $b['_letter']) {
-                return strcmp($a['_letter'], $b['_letter']);
-            }
-            return $a['_num'] <=> $b['_num'];
-        });
+        /* Urut: sort=seat (default) per group sekunder — huruf (A..J) dulu lalu nomor naik;
+           sort=name — nama pendaftar/booking ASC */
+        if (($params['sort'] ?? 'seat') === 'name') {
+            usort($rows, function ($a, $b) {
+                $na = $a['_att_ok']
+                    ? trim((string) $a['attendee_name'])
+                    : trim((string) $a['booking_name']);
+                $nb = $b['_att_ok']
+                    ? trim((string) $b['attendee_name'])
+                    : trim((string) $b['booking_name']);
+                $c = strcasecmp($na, $nb);
+                if ($c !== 0) {
+                    return $c;
+                }
+                /* tie-break stabil: kode sekunder lalu seat_number */
+                $c = strcmp($a['_letter'], $b['_letter']);
+                return $c !== 0 ? $c : ($a['_num'] <=> $b['_num']);
+            });
+        } else {
+            usort($rows, function ($a, $b) {
+                if ($a['_letter'] !== $b['_letter']) {
+                    return strcmp($a['_letter'], $b['_letter']);
+                }
+                return $a['_num'] <=> $b['_num'];
+            });
+        }
 
         /* Jumlah kursi per grup — parent baru di-bold kalau grup >1 kursi (sama dgn print Group) */
         $counts = [];
@@ -447,9 +472,10 @@ class Layout extends CI_Controller
 
         $params = $this->print_params();
         $qs = '?type=' . urlencode($params['type'])
-            . ($params['type'] === 'booking' && $params['tag'] !== '' ? '&tag=' . urlencode($params['tag']) : '');
+            . ($params['type'] === 'booking' && $params['tag'] !== '' ? '&tag=' . urlencode($params['tag']) : '')
+            . '&sort=' . urlencode($params['sort']);
 
-        $this->log_activity('PRINT', 'Print daftar kursi terisi' . ($params['type'] !== 'all' ? ' [' . $params['type'] . ($params['tag'] !== '' ? ':' . $params['tag'] : '') . ']' : ''));
+        $this->log_activity('PRINT', 'Print daftar kursi terisi' . ($params['type'] !== 'all' ? ' [' . $params['type'] . ($params['tag'] !== '' ? ':' . $params['tag'] : '') . ']' : '') . ' (sort=' . $params['sort'] . ')');
 
         $pages = site_url('activities/layout/data_printhtml') . $qs;
         $head = site_url('activities/layout/data_printhead') . $qs;

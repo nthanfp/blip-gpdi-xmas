@@ -6,6 +6,22 @@ class Registration_Model extends CI_Model
     private $_attendee = 'act_xmas_attendee';
     private static $_sec_cache = [];
 
+    /* Pindahan tampilan (UI saja — penempatan fisik di DB tidak berubah), 1 sumber untuk
+       layout.php + semua pemakai seat_sec_map (print, list, detail, export, tiket).
+       Format: [anchor, [seat_pindahan…]] — seat pindahan tampil di kanan anchor,
+       secondary lanjut alur section D (counter asli tetap jalan). */
+    public static function display_moves($floor_id)
+    {
+        $floor_id = (int) $floor_id;
+        if ($floor_id !== 1) {
+            return [];
+        }
+        return [
+            [284, [299, 300, 301]],
+            [303, [304, 305, 306]],
+        ];
+    }
+
     /* Peta seat_number -> kode sekunder (A1, B2, …) — meniru logika seating_render_rows di layout.php */
     public function seat_sec_map($floor_id)
     {
@@ -22,6 +38,14 @@ class Registration_Model extends CI_Model
         $floor = $this->db->get_where('act_seating_floor', ['id' => $floor_id])->row();
         if (!$floor) {
             return $map;
+        }
+
+        /* Set seat pindahan + anchor (lihat display_moves) */
+        $moved_set = [];
+        foreach (self::display_moves($floor_id) as $_mv) {
+            foreach ((array) ($_mv[1] ?? []) as $_sn) {
+                $moved_set[(int) $_sn] = true;
+            }
         }
 
         $n = (int) $floor->start_number;
@@ -58,8 +82,14 @@ class Registration_Model extends CI_Model
             foreach ($visual as $i => $sec_idx) {
                 $no = $reverse ? ($row_last - $i) : ($n + $i);
                 $letter = chr(65 + min($sec_idx, 25));
-                $sec_counters[$sec_idx] = ($sec_counters[$sec_idx] ?? 0) + 1;
+                $sec_counters[$sec_idx] = ($sec_counters[$sec_idx] ?? 0) + 1; /* counter asli tetap jalan (A72… dst tidak bergeser) */
                 $map[$no] = $letter . $sec_counters[$sec_idx];
+                if (isset($moved_set[$no])) {
+                    /* seat pindahan: secondary lanjut alur section D (D74, D75, …) */
+                    $d_idx = 3 + $letter_offset;
+                    $sec_counters[$d_idx] = ($sec_counters[$d_idx] ?? 0) + 1;
+                    $map[$no] = chr(65 + min($d_idx, 25)) . $sec_counters[$d_idx];
+                }
             }
             $n += $count;
         }

@@ -498,6 +498,7 @@
                 deleteAttendee: '<?= site_url("activities/registration/data_delete_attendee") ?>',
                 addAttendee: '<?= site_url("activities/registration/data_add_attendee") ?>',
                 updateAttendee: '<?= site_url("activities/registration/data_update_attendee") ?>',
+                updatePhone: '<?= site_url("activities/registration/data_update_phone") ?>',
                 merge: '<?= site_url("activities/registration/data_merge") ?>',
                 changeFloor: '<?= site_url("activities/registration/data_change_floor") ?>',
                 capacity: '<?= site_url("activities/registration/data_capacity") ?>',
@@ -1085,11 +1086,24 @@
                     <div class="row text-sm mb-2">
                         <div class="col-6 mb-1"><span class="text-muted">Code:</span> <code class="text-dark">${escapeHtml(d.ref_code || '-')}</code></div>
                         <div class="col-6 mb-1"><span class="text-muted">Phone:</span>
+                            <span id="phoneView">
                             ${d.phone ? `
                                 <span class="text-dark">${escapeHtml(d.phone)}</span>
                                 <button type="button" class="btn btn-xs btn-outline-secondary ml-1 p-0 px-1" id="btnCopyPhone" data-phone="${escapeHtml(d.phone)}" title="Copy number"><i class="far fa-copy"></i></button>
                                 ${wa ? `<a href="${wa}" target="_blank" rel="noopener" class="btn btn-xs btn-outline-success ml-1 p-0 px-1" title="Open WhatsApp"><i class="fab fa-whatsapp text-success"></i></a>` : ''}
                             ` : '<span class="text-muted">-</span>'}
+                            </span>
+                            <button type="button" class="btn btn-xs btn-outline-secondary ml-1 p-0 px-1" id="btnEditPhone" title="Ubah nomor"><i class="fas fa-pen"></i></button>
+                            <span id="phoneEditWrap" class="d-none">
+                                <span class="input-group input-group-sm mt-1" style="max-width:260px">
+                                    <input type="text" class="form-control" id="phoneInput" value="${escapeHtml(d.phone || '')}"
+                                        placeholder="08xx / 628xx" maxlength="16" autocomplete="off">
+                                    <span class="input-group-append">
+                                        <button type="button" class="btn btn-primary" id="btnPhoneSave" title="Simpan"><i class="fas fa-check"></i></button>
+                                        <button type="button" class="btn btn-secondary" id="btnPhoneCancel" title="Batal"><i class="fas fa-times"></i></button>
+                                    </span>
+                                </span>
+                            </span>
                         </div>
                         <div class="col-6 mb-1"><span class="text-muted">Floor:</span> ${escapeHtml('Floor ' + d.floor)}</div>
                         <div class="col-6 mb-1"><span class="text-muted">Registered:</span> ${escapeHtml(formatDate(d.created_date))}</div>
@@ -1269,6 +1283,51 @@
                             Swal.fire('Error', 'Server error (' + xhr.status + ')', 'error')
                         }
                     })
+                })
+            })
+
+            /* Ubah nomor HP (modal Detail) */
+            $(document).on('click', '#btnEditPhone', function () {
+                $('#phoneView').addClass('d-none')
+                $('#phoneEditWrap').removeClass('d-none')
+                $('#phoneInput').trigger('focus').select()
+            })
+
+            $(document).on('click', '#btnPhoneCancel', function () {
+                $('#phoneEditWrap').addClass('d-none')
+                $('#phoneView').removeClass('d-none')
+            })
+
+            $(document).on('click', '#btnPhoneSave', function () {
+                const phone = String($('#phoneInput').val() || '').replace(/\D/g, '')
+                if (phone.length < 8 || phone.length > 16) {
+                    Swal.fire('Validasi', 'Nomor tidak valid (8-16 digit)', 'warning')
+                    return
+                }
+                $.ajax({
+                    url: endpoints.updatePhone,
+                    type: 'POST',
+                    dataType: 'json',
+                    data: { registrationid: detailRegId, phone: phone },
+                    beforeSend: function () {
+                        $.LoadingOverlay('show', { background: 'rgba(0, 0, 0, 0.25)' })
+                    },
+                    success: function (res) {
+                        if (!res.success) {
+                            Swal.fire('Error', res.message || 'Failed to update', 'error')
+                            return
+                        }
+                        Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: res.message || 'Nomor diubah', showConfirmButton: false, timer: 1500 })
+                        openDetail(detailRegId)
+                        refresh()
+                    },
+                    complete: function () {
+                        $.LoadingOverlay('hide')
+                    },
+                    error: function (xhr) {
+                        console.error(xhr.responseText)
+                        Swal.fire('Error', 'Server error (' + xhr.status + ')', 'error')
+                    }
                 })
             })
 

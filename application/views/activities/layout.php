@@ -545,13 +545,33 @@
                 ];
             }
 
-            function seating_render_rows($rows, $start_number, $norm_units, $norm_aisles, $seat_state = [], $letter_offset = 0)
+            function seating_render_rows($rows, $start_number, $norm_units, $norm_aisles, $seat_state = [], $letter_offset = 0, $display_moves = [])
             {
                 $n = (int) $start_number;
                 $html = '';
                 $sec_counters = []; /* counter nomor sekunder per kolom section (A,B,C,…) — persist per floor */
 
+                /* Override tampilan (UI saja — nomor & logika DB TIDAK berubah):
+                   daftar [anchor, [seat_pindahan…]] — seat_pindahan dirender setelah seat anchor
+                   (menggantikan block pad di sebelah kanannya), secondary lanjut section D. */
+                $move_anchor_set = []; /* anchor => true */
+                $moved_set = [];       /* seat_pindahan => anchor */
+                foreach ((array) $display_moves as $_mv) {
+                    $_anchor = (int) ($_mv[0] ?? 0);
+                    if ($_anchor <= 0) {
+                        continue;
+                    }
+                    $move_anchor_set[$_anchor] = true;
+                    foreach ((array) ($_mv[1] ?? []) as $_sn) {
+                        $moved_set[(int) $_sn] = $_anchor;
+                    }
+                }
+                $move_pending = 0;     /* anchor yang menunggu pad di barisnya */
+                $move_slot_markers = []; /* anchor => ['marker'=>…, 'size'=>…] */
+                $moved_html = [];      /* anchor => [seat_html…] */
+
                 foreach ($rows as $i => $row) {
+                    $move_pending = 0; /* flag pindahan hanya berlaku dalam baris anchor */
                     /* snake: sort_order genap = baca kanan->kiri (stabil walau ada gap/row kosong)
                        force_forward=1 mengecualikan (contoh: floor1 baris 20) */
                     $reverse = (((int) $row['sort_order']) % 2 === 0) && empty($row['force_forward']);
@@ -624,11 +644,19 @@
                             }
                             $cells .= '</div>';
                         } elseif ($ch['t'] === 'pad') {
-                            $cells .= '<div class="seat-block" style="flex-grow: ' . $ch['size'] . '">';
-                            for ($x = 0; $x < $ch['size']; $x++) {
-                                $cells .= '<div class="seat seat-empty"></div>';
+                            if ($move_pending > 0) {
+                                /* pad di sebelah kanan anchor → jadi slot pindahan (diisi setelah render) */
+                                $marker = '<div class="seat-block" style="flex-grow: ' . $ch['size'] . '" data-move-slot="' . $move_pending . '"></div>';
+                                $move_slot_markers[$move_pending] = ['marker' => $marker, 'size' => $ch['size']];
+                                $cells .= $marker;
+                                $move_pending = 0;
+                            } else {
+                                $cells .= '<div class="seat-block" style="flex-grow: ' . $ch['size'] . '">';
+                                for ($x = 0; $x < $ch['size']; $x++) {
+                                    $cells .= '<div class="seat seat-empty"></div>';
+                                }
+                                $cells .= '</div>';
                             }
-                            $cells .= '</div>';
                         } elseif ($ch['t'] === 'seats') {
                             $cells .= '<div class="seat-block" style="flex-grow: ' . $ch['count'] . '">';
                             for ($s = 0; $s < $ch['count']; $s++) {
@@ -642,9 +670,15 @@
                                    letter_offset: floor2 mulai G (skip E,F); row no_aisle (row9 f2) = J */
                                 $sec_idx = $row_no_aisle ? 9 : ((int) $section + (int) $letter_offset);
                                 $sec_letter = chr(65 + min($sec_idx, 25));
-                                $sec_counters[$sec_idx] = ($sec_counters[$sec_idx] ?? 0) + 1;
+                                $sec_counters[$sec_idx] = ($sec_counters[$sec_idx] ?? 0) + 1; /* counter asli tetap jalan (A72… dst tidak bergeser) */
                                 $sec_no = $sec_letter . $sec_counters[$sec_idx];
-                                $st = $seat_state[$no] ?? null;
+                                $is_moved = isset($moved_set[$no]);
+                                if ($is_moved) {
+                                    /* tampilan pindahan: secondary lanjut alur section D (D74, D75, …) */
+                                    $d_idx = 3 + (int) $letter_offset;
+                                    $sec_counters[$d_idx] = ($sec_counters[$d_idx] ?? 0) + 1;
+                                    $sec_no = chr(65 + min($d_idx, 25)) . $sec_counters[$d_idx];
+                                }                                $st = $seat_state[$no] ?? null;
                                 $cls = 'seat';
                                 $st_status = 'available';
                                 $st_name = '';
@@ -670,7 +704,7 @@
                                     $st_status = 'reserved';
                                     $st_bname = (string) ($st['booking_name'] ?? '');
                                 }
-                                $cells .= '<div class="' . $cls . '" data-seat="' . $no . '" data-sec="' . $sec_no . '" data-reg="' . $regid . '" data-booking="' . $bid . '"'
+                                $seat_html = '<div class="' . $cls . '" data-seat="' . $no . '" data-sec="' . $sec_no . '" data-reg="' . $regid . '" data-booking="' . $bid . '"'
                                     . ' data-status="' . $st_status . '"'
                                     . ' data-name="' . htmlspecialchars($st_name, ENT_QUOTES) . '"'
                                     . ' data-age="' . htmlspecialchars($st_age, ENT_QUOTES) . '"'
@@ -679,6 +713,14 @@
                                     . '<span class="seat-no">' . $no . '</span>'
                                     . '<span class="seat-sec">' . $sec_no . '</span>'
                                     . '</div>';
+                                if ($is_moved) {
+                                    $moved_html[$moved_set[$no]][] = $seat_html; /* tampil nanti di slot kanan anchor */
+                                } else {
+                                    $cells .= $seat_html;
+                                }
+                                if (isset($move_anchor_set[(int) $no])) {
+                                    $move_pending = (int) $no; /* pad berikutnya di baris ini → slot pindahan */
+                                }
                             }
                             $cells .= '</div>';
                         }
@@ -698,6 +740,14 @@
                     $html .= '<div class="seat-row"><div class="row-label">' . htmlspecialchars($label) . '</div>' . $cells . '</div>';
                 }
 
+                /* Isi tiap slot pindahan (di sebelah kanan anchor-nya) dengan seat yang sudah dirender */
+                foreach ($move_slot_markers as $_anchor => $_slot) {
+                    if (!empty($moved_html[$_anchor])) {
+                        $fill = '<div class="seat-block" style="flex-grow: ' . $_slot['size'] . '">' . implode('', $moved_html[$_anchor]) . '</div>';
+                        $html = str_replace($_slot['marker'], $fill, $html);
+                    }
+                }
+
                 return ['html' => $html, 'next' => $n];
             }
 
@@ -713,7 +763,11 @@
                 }
                 unset($r);
 
-                $res = seating_render_rows($rows, (int) $f['start_number'], (int) $f['norm_units'], (int) $f['norm_aisles'], $seat_state[(int) $f['id']] ?? [], ((int) $f['id'] === 2) ? 6 : 0);
+                /* Pindahan tampilan — 1 sumber: Registration_Model::display_moves() (dipakai juga
+                   seat_sec_map utk print/list/export, jadi secondary selalu konsisten) */
+                $this->load->model('Registration_Model');
+                $display_moves = \Registration_Model::display_moves((int) $f['id']);
+                $res = seating_render_rows($rows, (int) $f['start_number'], (int) $f['norm_units'], (int) $f['norm_aisles'], $seat_state[(int) $f['id']] ?? [], ((int) $f['id'] === 2) ? 6 : 0, $display_moves);
                 $count = $res['next'] - (int) $f['start_number'];
                 $filled = 0;
                 foreach (($seat_state[(int) $f['id']] ?? []) as $st) {
@@ -734,18 +788,34 @@
             }
             ?>
 
-            <!-- Print daftar kursi terisi (dropdown: All / Registration / Booking per tag) + Nomor display toggle -->
+            <!-- Print daftar kursi terisi (2 dropdown: by Name A-Z / by Seat) + Nomor display toggle -->
             <div class="d-flex align-items-center mb-2 flex-wrap">
                 <div class="dropdown mr-3" id="printSeatsDrop">
                     <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
-                        <i class="fas fa-print"></i> Print Seats
+                        <i class="fas fa-print"></i> Print Seats (A-Z Name)
                     </button>
                     <div class="dropdown-menu">
-                        <a class="dropdown-item" href="<?= site_url('activities/layout/data_print?type=all') ?>" target="_blank" rel="noopener noreferrer"><i class="fas fa-list mr-1"></i> All</a>
-                        <a class="dropdown-item" href="<?= site_url('activities/layout/data_print?type=registration') ?>" target="_blank" rel="noopener noreferrer"><i class="fas fa-users mr-1"></i> Registration</a>
+                        <a class="dropdown-item" href="<?= site_url('activities/layout/data_print?type=all&sort=name') ?>" target="_blank" rel="noopener noreferrer"><i class="fas fa-list mr-1"></i> All</a>
+                        <a class="dropdown-item" href="<?= site_url('activities/layout/data_print?type=registration&sort=name') ?>" target="_blank" rel="noopener noreferrer"><i class="fas fa-users mr-1"></i> Registration</a>
                         <div class="dropdown-divider"></div>
                         <?php foreach ($print_book_tags as $_tag) : ?>
-                        <a class="dropdown-item" href="<?= site_url('activities/layout/data_print?type=booking&tag=' . urlencode($_tag)) ?>" target="_blank" rel="noopener noreferrer"><i class="fas fa-bookmark mr-1"></i> Booking (<?= htmlspecialchars($_tag, ENT_QUOTES, 'UTF-8') ?>)</a>
+                        <a class="dropdown-item" href="<?= site_url('activities/layout/data_print?type=booking&sort=name&tag=' . urlencode($_tag)) ?>" target="_blank" rel="noopener noreferrer"><i class="fas fa-bookmark mr-1"></i> Booking (<?= htmlspecialchars($_tag, ENT_QUOTES, 'UTF-8') ?>)</a>
+                        <?php endforeach; ?>
+                        <?php if (!$print_book_tags) : ?>
+                        <a class="dropdown-item disabled" href="#" tabindex="-1" aria-disabled="true">Booking (belum ada tag)</a>
+                        <?php endif; ?>
+                    </div>
+                </div>
+                <div class="dropdown mr-3" id="printSeatsDropSeat">
+                    <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                        <i class="fas fa-print"></i> Print Seats (A-Z Seat)
+                    </button>
+                    <div class="dropdown-menu">
+                        <a class="dropdown-item" href="<?= site_url('activities/layout/data_print?type=all&sort=seat') ?>" target="_blank" rel="noopener noreferrer"><i class="fas fa-list mr-1"></i> All</a>
+                        <a class="dropdown-item" href="<?= site_url('activities/layout/data_print?type=registration&sort=seat') ?>" target="_blank" rel="noopener noreferrer"><i class="fas fa-users mr-1"></i> Registration</a>
+                        <div class="dropdown-divider"></div>
+                        <?php foreach ($print_book_tags as $_tag) : ?>
+                        <a class="dropdown-item" href="<?= site_url('activities/layout/data_print?type=booking&sort=seat&tag=' . urlencode($_tag)) ?>" target="_blank" rel="noopener noreferrer"><i class="fas fa-bookmark mr-1"></i> Booking (<?= htmlspecialchars($_tag, ENT_QUOTES, 'UTF-8') ?>)</a>
                         <?php endforeach; ?>
                         <?php if (!$print_book_tags) : ?>
                         <a class="dropdown-item disabled" href="#" tabindex="-1" aria-disabled="true">Booking (belum ada tag)</a>

@@ -368,9 +368,9 @@
                                         <tr>
                                             <td class="text-center"><i class="fas fa-chair text-success"></i></td>
                                             <td><b>WA Seat</b> <small class="text-muted">(.csv)</small></td>
-                                            <td class="text-muted d-none d-md-table-cell">name, phone, message, image — nomor kursi + link gambar tiket (attach manual)</td>
+                                            <td class="text-muted d-none d-md-table-cell">name, phone, message, image — otomatis terpecah max 50 baris per file</td>
                                             <td class="text-right">
-                                                <a class="btn btn-xs btn-outline-success" href="<?= site_url('activities/dashboard/data_export_contacts?format=seats') ?>" title="Download"><i class="fas fa-download"></i> Download</a>
+                                                <a class="btn btn-xs btn-outline-success" href="#" id="dlWaSeat" title="Download"><i class="fas fa-download"></i> Download</a>
                                             </td>
                                         </tr>
                                         <tr>
@@ -767,6 +767,34 @@
             $('#btnPrintRekap').on('click', function (e) {
                 e.stopPropagation()
                 window.open('<?= site_url("activities/dashboard/data_print") ?>', '_blank', 'noopener,noreferrer')
+            })
+
+            /* WA Seat: 1 klik → download beberapa file CSV (max 50 baris per file) */
+            $('#dlWaSeat').on('click', function (e) {
+                e.preventDefault()
+                const base = '<?= site_url("activities/dashboard/data_export_contacts") ?>'
+                $.getJSON(base + '?format=seats_meta', function (res) {
+                    if (!res || !res.success) {
+                        Swal.fire('Error', (res && res.message) || 'Failed to load data', 'error')
+                        return
+                    }
+                    const chunks = Number(res.chunks || 0)
+                    if (chunks <= 0) {
+                        Swal.fire('Info', 'No data to export', 'info')
+                        return
+                    }
+                    for (let i = 1; i <= chunks; i++) {
+                        setTimeout(() => {
+                            const a = document.createElement('a')
+                            a.href = base + '?format=seats&chunk=' + i
+                            document.body.appendChild(a)
+                            a.click()
+                            a.remove()
+                        }, (i - 1) * 500)
+                    }
+                }).fail(function () {
+                    Swal.fire('Error', 'Failed to reach server', 'error')
+                })
             })
 
             loadSummary()

@@ -86,7 +86,7 @@ class Dashboard extends CI_Controller
         $this->load->helper('download');
 
         $format = strtolower((string) ($this->input->get('format', true) ?: 'vcf'));
-        if (!in_array($format, ['vcf', 'csv', 'wa', 'seats', 'template'], true)) {
+        if (!in_array($format, ['vcf', 'csv', 'wa', 'seats', 'seats_meta', 'template'], true)) {
             $format = 'vcf';
         }
 
@@ -105,10 +105,33 @@ class Dashboard extends CI_Controller
             return;
         }
 
-        /* WA seat: per no HP pesan nomor kursi + kolom image link (di-attach manual ke WA) */
-        if ($format === 'seats') {
-            $out = $this->_export_wa_seats_csv();
-            force_download('wa_seat_glory26.csv', $out);
+        /* WA seat: per no HP pesan nomor kursi + kolom image link (di-attach manual ke WA).
+           Dipecah max 50 baris/file (limit kirim WA): ?format=seats&chunk=N → bagian ke-N;
+           ?format=seats_meta → info jumlah bagian utk multi-download. */
+        if ($format === 'seats' || $format === 'seats_meta') {
+            $full = $this->_export_wa_seats_csv();
+            $lines = explode("\n", rtrim($full, "\n"));
+            $header = (string) array_shift($lines);
+            $total = count($lines);
+
+            if ($format === 'seats_meta') {
+                $this->output->set_content_type('application/json')->set_output(json_encode([
+                    'success' => true,
+                    'total' => $total,
+                    'per_page' => 50,
+                    'chunks' => (int) ceil($total / 50),
+                ]));
+                return;
+            }
+
+            $chunk = (int) $this->input->get('chunk');
+            if ($chunk > 0) {
+                $part = array_slice($lines, ($chunk - 1) * 50, 50);
+                $out = $header . "\n" . ($part ? implode("\n", $part) . "\n" : '');
+                force_download('wa_seat_glory26_part' . $chunk . '.csv', $out);
+                return;
+            }
+            force_download('wa_seat_glory26.csv', $full);
             return;
         }
 
@@ -411,16 +434,16 @@ class Dashboard extends CI_Controller
         $this->load->model('Registration_Model');
 
         $rows = $this->db->query(
-            "SELECT r.registrationid, r.phone, r.ref_code, r.floor, a.name, a.is_primary
+            "SELECT r.registrationid, r.phone, r.ref_code, r.floor, a.attendeeid, a.name, a.is_primary
              FROM act_xmas_registration r
              JOIN act_xmas_attendee a ON a.registrationid = r.registrationid AND a.status <> 2
              WHERE r.status <> 2 AND r.phone <> ''
              ORDER BY r.created_date ASC, r.registrationid ASC, a.is_primary DESC, a.attendeeid ASC"
         )->result();
 
-        /* Nomor kursi per registrasi: kode sekunder per lantai, fallback nomor utama */
+        /* Nomor kursi per attendee (fallback per registrasi): kode sekunder per lantai */
         $seat_rows = $this->db->query(
-            "SELECT s.registrationid, s.floor_id, s.seat_number
+            "SELECT s.registrationid, s.attendeeid, s.floor_id, s.seat_number
              FROM act_seating_seat s
              JOIN act_xmas_registration r ON r.registrationid = s.registrationid AND r.status <> 2
              WHERE s.registrationid > 0 AND s.attendeeid IS NOT NULL
@@ -428,7 +451,8 @@ class Dashboard extends CI_Controller
         )->result();
 
         $sec_maps = [];
-        $seats_by_reg = [];
+        $seat_by_att = [];   /* attendeeid => label kursi */
+        $seats_by_reg = [];  /* registrationid => [label…] (fallback) */
         foreach ($seat_rows as $sr) {
             $fid = (int) $sr->floor_id;
             if (!isset($sec_maps[$fid])) {
@@ -436,6 +460,9 @@ class Dashboard extends CI_Controller
             }
             $no = (int) $sr->seat_number;
             $label = $sec_maps[$fid][$no] ?? (string) $no;
+            if ((int) $sr->attendeeid > 0) {
+                $seat_by_att[(int) $sr->attendeeid] = $label;
+            }
             $seats_by_reg[(int) $sr->registrationid][] = $label;
         }
 
@@ -452,13 +479,17 @@ class Dashboard extends CI_Controller
             if (!isset($byPhone[$phone]['regs'][$rid])) {
                 $byPhone[$phone]['regs'][$rid] = [
                     'code' => trim((string) $row->ref_code),
-                    'names' => [],
+                    'floor' => (int) $row->floor,
+                    'people' => [],
                     'seats' => $seats_by_reg[$rid] ?? [],
                 ];
             }
             $nm = trim((string) $row->name);
             if ($nm !== '') {
-                $byPhone[$phone]['regs'][$rid]['names'][] = $nm;
+                $byPhone[$phone]['regs'][$rid]['people'][] = [
+                    'name' => $nm,
+                    'seat' => $seat_by_att[(int) $row->attendeeid] ?? '',
+                ];
             }
             if ($byPhone[$phone]['greet'] === '' && (int) $row->is_primary === 1 && $nm !== '') {
                 $byPhone[$phone]['greet'] = $nm;
@@ -474,8 +505,8 @@ class Dashboard extends CI_Controller
             $greet = $g['greet'];
             if ($greet === '') {
                 foreach ($regs as $r) {
-                    if (!empty($r['names'][0])) {
-                        $greet = $r['names'][0];
+                    if (!empty($r['people'][0]['name'])) {
+                        $greet = $r['people'][0]['name'];
                         break;
                     }
                 }
@@ -484,42 +515,70 @@ class Dashboard extends CI_Controller
                 $greet = 'Hadirin';
             }
 
-            /* 1 kode  → "Kode XXXX:" + nama (kursi)
-               >1 kode → "1. Nama1, Nama2 (KODE) — kursi A1, A2" per kode */
+            /* Daftar bernomor: "1. NAMA (KURSI)" per orang — kursi per attendee.
+               1 orang saja tetap pakai format ringkas "Kode XXX — Nama / Nomor kursi". */
             $seat_lines = [];
-            if (count($regs) === 1) {
+            $total_people = 0;
+            foreach ($regs as $r) {
+                $total_people += count($r['people']);
+                if ($r['code'] !== '') {
+                    $seat_lines[] = $r['code'];
+                }
+            }
+
+            if (count($regs) === 1 && $total_people <= 1) {
                 $r = reset($regs);
                 $code = $r['code'] !== '' ? $r['code'] : '-';
-                $names = $r['names'] ? implode(', ', $r['names']) : '-';
-                $seats = $r['seats'] ? implode(', ', $r['seats']) : 'belum ditentukan';
-                $list = 'Kode *' . $code . '* — ' . $names . '\n'
-                    . 'Nomor kursi: *' . $seats . '*';
-                $seat_lines[] = $code;
+                $p = $r['people'][0] ?? null;
+                $name = $p ? $p['name'] : '-';
+                $seat = ($p && $p['seat'] !== '') ? $p['seat'] : 'belum ditentukan';
+                $list = 'Kode *' . $code . '* — ' . $name . '\n'
+                    . 'Nomor kursi: *' . $seat . '*';
             } else {
                 $lines = [];
                 $i = 1;
                 foreach ($regs as $r) {
-                    $names = $r['names'] ? implode(', ', $r['names']) : '-';
                     $code = $r['code'] !== '' ? $r['code'] : '-';
-                    $seats = $r['seats'] ? implode(', ', $r['seats']) : 'belum ditentukan';
-                    $lines[] = $i . '. ' . $names . ' (' . $code . ') — kursi *' . $seats . '*';
-                    if ($code !== '-') {
-                        $seat_lines[] = $code;
+                    if (count($regs) > 1) {
+                        $lines[] = 'Kode *' . $code . '*';
                     }
-                    $i++;
+                    foreach ($r['people'] as $p) {
+                        $seat = $p['seat'] !== '' ? $p['seat'] : 'belum ditentukan';
+                        $lines[] = $i . '. ' . $p['name'] . ' (' . $seat . ')';
+                        $i++;
+                    }
                 }
-                $list = 'Berikut nomor kursi Bapak/Ibu:\n' . implode('\n', $lines);
+                $list = implode('\n', $lines);
             }
 
+            /* Lantai (bold WA: *…*) — distinct dari semua kode di 1 no HP */
+            $floors = [];
+            foreach ($regs as $r) {
+                if (!empty($r['floor'])) {
+                    $floors[(int) $r['floor']] = true;
+                }
+            }
+            ksort($floors);
+            $floor_parts = [];
+            foreach (array_keys($floors) as $fl) {
+                $floor_parts[] = 'Lantai ' . $fl;
+            }
+            $floor_txt = $floor_parts ? implode(' & ', $floor_parts) : 'Lantai 1';
+            $floor_bold = '*' . $floor_txt . '*';
+
             $message = 'Halo Bpk/Ibu ' . $greet . ',\n\n'
-                . 'Kami dari Panitia Natal GPdI Kopo Permai menginformasikan nomor kursi Bapak/Ibu untuk Perayaan Natal pada Minggu, 20 Desember 2026 pukul 17.00 WIB.\n\n'
+                . 'Kami dari Panitia Natal GPdI Kopo Permai menginformasikan nomor kursi Bapak/Ibu di ' . $floor_bold . ' untuk Perayaan Natal pada Minggu, 20 Desember 2026 pukul 17.00 WIB.\n\n'
                 . $list . '\n\n'
-                . 'Mohon hadir tepat waktu sesuai nomor kursi yang tertera.\n\n'
+                . 'Beberapa informasi untuk Bapak/Ibu:\n'
+                . '- Open gate dimulai pukul 16.00 WIB. Bapak/Ibu dapat datang lebih awal agar lebih leluasa mempersiapkan diri.\n'
+                . '- Mohon hadir tepat waktu agar dapat mengikuti seluruh rangkaian ibadah dan perayaan Natal bersama-sama.\n'
+                . '- Setibanya di lobby, Bapak/Ibu tidak perlu khawatir mencari tempat duduk. Tim usher kami akan dengan senang hati membantu mengarahkan ke nomor kursi masing-masing.\n\n'
+                . 'Kami sangat bersukacita dapat merayakan Natal bersama Bapak/Ibu sekeluarga. Sampai bertemu dalam perayaan Natal!\n\n'
                 . 'Tuhan Yesus Memberkati';
 
-            /* image = link halaman gambar tiket per kode (dipisah spasi) */
+            /* image = file PNG hasil capture (tickets/{CODE}.png) — SELALU production, di-attach manual ke chat WA */
             $imageCol = implode(' ', array_map(function ($code) {
-                return site_url('p/' . rawurlencode($code) . '/image');
+                return 'https://natal.gpdikopopermai.my.id/tickets/' . rawurlencode($code) . '.png';
             }, $seat_lines));
 
             $out .= '"'
