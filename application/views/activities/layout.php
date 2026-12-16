@@ -501,6 +501,16 @@
             $all_rows = $this->db->order_by('floor_id, sort_order')->get('act_seating_row')->result_array();
             $all_slots = $this->db->order_by('row_id, sort_order')->get('act_seating_slot')->result_array();
 
+            /* Tag booking aktif — item dropdown Print Seats (Booking per tag) */
+            $print_book_tags = [];
+            foreach ($this->db->query(
+                "SELECT DISTINCT tag FROM act_xmas_booking
+                  WHERE status = 0 AND tag IS NOT NULL AND tag <> ''
+                  ORDER BY tag"
+            )->result_array() as $_tr) {
+                $print_book_tags[] = $_tr['tag'];
+            }
+
             $rows_by_floor = [];
             foreach ($all_rows as $r) {
                 $rows_by_floor[$r['floor_id']][] = $r;
@@ -724,9 +734,24 @@
             }
             ?>
 
-            <!-- Print daftar kursi terisi + Nomor display toggle (utama vs sekunder) -->
+            <!-- Print daftar kursi terisi (dropdown: All / Registration / Booking per tag) + Nomor display toggle -->
             <div class="d-flex align-items-center mb-2 flex-wrap">
-                <button type="button" class="btn btn-sm btn-outline-secondary mr-3" id="btnPrintSeats"><i class="fas fa-print"></i> Print Seats</button>
+                <div class="dropdown mr-3" id="printSeatsDrop">
+                    <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                        <i class="fas fa-print"></i> Print Seats
+                    </button>
+                    <div class="dropdown-menu">
+                        <a class="dropdown-item" href="<?= site_url('activities/layout/data_print?type=all') ?>" target="_blank" rel="noopener noreferrer"><i class="fas fa-list mr-1"></i> All</a>
+                        <a class="dropdown-item" href="<?= site_url('activities/layout/data_print?type=registration') ?>" target="_blank" rel="noopener noreferrer"><i class="fas fa-users mr-1"></i> Registration</a>
+                        <div class="dropdown-divider"></div>
+                        <?php foreach ($print_book_tags as $_tag) : ?>
+                        <a class="dropdown-item" href="<?= site_url('activities/layout/data_print?type=booking&tag=' . urlencode($_tag)) ?>" target="_blank" rel="noopener noreferrer"><i class="fas fa-bookmark mr-1"></i> Booking (<?= htmlspecialchars($_tag, ENT_QUOTES, 'UTF-8') ?>)</a>
+                        <?php endforeach; ?>
+                        <?php if (!$print_book_tags) : ?>
+                        <a class="dropdown-item disabled" href="#" tabindex="-1" aria-disabled="true">Booking (belum ada tag)</a>
+                        <?php endif; ?>
+                    </div>
+                </div>
                 <small class="text-muted mr-2"><i class="fas fa-tag mr-1"></i> Seat number:</small>
                 <div class="view-toggle" role="group" aria-label="Seat number mode">
                     <button type="button" class="view-btn active" id="btnNumPrimary"><i class="fas fa-hashtag"></i> Primary</button>
@@ -1319,11 +1344,6 @@
             }
             $('#btnNumPrimary').on('click', function () { setNumMode('primary'); });
             $('#btnNumSecondary').on('click', function () { setNumMode('secondary'); });
-
-            /* Print daftar kursi terisi (No. Kursi / Nama / Kode Pendaftaran) */
-            $('#btnPrintSeats').on('click', function () {
-                window.open('<?= site_url("activities/layout/data_print") ?>', '_blank', 'noopener,noreferrer');
-            });
             try {
                 var savedNumMode = localStorage.getItem('seatNumMode');
                 if (savedNumMode === 'secondary' || savedNumMode === 'primary') setNumMode(savedNumMode);

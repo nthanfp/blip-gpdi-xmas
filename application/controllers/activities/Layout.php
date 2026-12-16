@@ -265,9 +265,31 @@ class Layout extends CI_Controller
 
     /* ===== Print daftar kursi terisi: No. Kursi / Nama / Kode Pendaftaran ===== */
 
-    private function print_title()
+    /* Filter print: type=all|registration|booking (+ tag utk booking) */
+    private function print_params()
     {
-        return 'Daftar Nomor Kursi Terisi';
+        $type = strtolower(trim((string) $this->input->get('type')));
+        if (!in_array($type, ['all', 'registration', 'booking'], true)) {
+            $type = 'all';
+        }
+        $tag = trim((string) $this->input->get('tag'));
+        if ($type !== 'booking') {
+            $tag = '';
+        }
+        return ['type' => $type, 'tag' => $tag];
+    }
+
+    private function print_title($params = null)
+    {
+        $params = $params ?: $this->print_params();
+        $base = 'Daftar Nomor Kursi Terisi';
+        if ($params['type'] === 'registration') {
+            return $base . ' — Registration';
+        }
+        if ($params['type'] === 'booking') {
+            return $base . ' — Booking' . ($params['tag'] !== '' ? ' (' . $params['tag'] . ')' : '');
+        }
+        return $base;
     }
 
     /* Header 2 kolom (2×4 kolom + spacer 24) — lebar total 970, sejajar dgn .cols di body.
@@ -332,15 +354,16 @@ class Layout extends CI_Controller
     /* Kursi terisi = attendee non-cancelled (status<>2) atau booking.
        Nomor kursi = kode sekunder (A1.., G1.. — unik antar lantai), fallback nomor utama.
        Urut per group sekunder: huruf (A..J) dulu, lalu nomor naik — A bersein, dst.
-       Grup = registrasi multi-kursi / booking multi-kursi. */
-    private function print_occupied_rows()
+       Grup = registrasi multi-kursi / booking multi-kursi.
+       $params: type=all|registration|booking, tag (filter booking) */
+    private function print_occupied_rows($params)
     {
         $this->load->model('Registration_Model');
 
         $q = $this->db->query(
             'SELECT s.floor_id, s.seat_number, s.registrationid, s.bookingid,
                     a.status AS attendee_status, a.name AS attendee_name,
-                    r.ref_code, b.name AS booking_name
+                    r.ref_code, b.name AS booking_name, b.tag AS booking_tag
              FROM act_seating_seat s
              LEFT JOIN act_xmas_attendee a ON a.attendeeid = s.attendeeid
              LEFT JOIN act_xmas_registration r ON r.registrationid = s.registrationid
@@ -355,6 +378,20 @@ class Layout extends CI_Controller
             if (!$att_ok && $bid <= 0) {
                 continue;
             }
+
+            /* Filter kategori */
+            if ($params['type'] === 'registration' && !$att_ok) {
+                continue;
+            }
+            if ($params['type'] === 'booking') {
+                if ($att_ok || $bid <= 0) {
+                    continue;
+                }
+                if ($params['tag'] !== '' && trim((string) ($sr['booking_tag'] ?? '')) !== $params['tag']) {
+                    continue;
+                }
+            }
+
             $sr['_att_ok'] = $att_ok;
             $sr['_group'] = $att_ok
                 ? ((int) ($sr['registrationid'] ?? 0) > 0 ? 'R' . (int) $sr['registrationid'] : '')
@@ -408,10 +445,14 @@ class Layout extends CI_Controller
             return;
         }
 
-        $this->log_activity('PRINT', 'Print daftar kursi terisi');
+        $params = $this->print_params();
+        $qs = '?type=' . urlencode($params['type'])
+            . ($params['type'] === 'booking' && $params['tag'] !== '' ? '&tag=' . urlencode($params['tag']) : '');
 
-        $pages = site_url('activities/layout/data_printhtml');
-        $head = site_url('activities/layout/data_printhead');
+        $this->log_activity('PRINT', 'Print daftar kursi terisi' . ($params['type'] !== 'all' ? ' [' . $params['type'] . ($params['tag'] !== '' ? ':' . $params['tag'] : '') . ']' : ''));
+
+        $pages = site_url('activities/layout/data_printhtml') . $qs;
+        $head = site_url('activities/layout/data_printhead') . $qs;
         $current_user = $this->Auth_Model->current_user();
         $username = $current_user ? $current_user->username : 'Unknown';
         /* top 26mm: header 2 baris (judul + header kolom 2 sisi) lebih tinggi dari print lain */
@@ -424,9 +465,10 @@ class Layout extends CI_Controller
             return;
         }
 
+        $params = $this->print_params();
         $table = '<table border="0" width="970" class="tablerep">' . $this->print_header_row() . '</table>';
 
-        $data['title'] = $this->print_title();
+        $data['title'] = $this->print_title($params);
         $data['table'] = $table;
 
         $this->load->view('act/act_common_head', $data);
@@ -443,7 +485,8 @@ class Layout extends CI_Controller
             $this->log_activity('EXPORT', 'Export daftar kursi terisi');
         }
 
-        list($rows, $counts) = $this->print_occupied_rows();
+        $params = $this->print_params();
+        list($rows, $counts) = $this->print_occupied_rows($params);
 
         // Bagi per 80 row (1 halaman = 40 kolom kiri + 40 kolom kanan)
         $pages = array_chunk($rows, 80);
@@ -583,7 +626,7 @@ class Layout extends CI_Controller
 
     <div class="cols">' . $inner . '</div>';
 
-        $output['title'] = $this->print_title();
+        $output['title'] = $this->print_title($params);
         $output['table'] = $table;
         $output['ex'] = $ex;
         $output['filename'] = $filename;
