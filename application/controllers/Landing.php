@@ -444,8 +444,15 @@ class Landing extends CI_Controller
 
         $this->load->view('landing/registration-success', [
             'reg' => $reg,
-            'attendees' => $attendees
+            'attendees' => $attendees,
+            'qr_url' => $this->_ticket_url($reg->ref_code),
         ]);
+    }
+
+    /* URL tiket untuk QR — SELALU production, agar capture dari lokal tetap scan ke live */
+    private function _ticket_url($ref)
+    {
+        return 'https://natal.gpdikopopermai.my.id/p/' . rawurlencode((string) $ref);
     }
 
     /* Halaman image (/p/{code}/image): card fixed-width utk di-capture jadi PNG
@@ -511,7 +518,100 @@ class Landing extends CI_Controller
             'reg' => $reg,
             'attendees' => $attendees,
             'seats' => $seats,
-            'qr_url' => site_url('p/' . $reg->ref_code),
+            'qr_url' => $this->_ticket_url($reg->ref_code),
+        ]);
+    }
+
+    /* ═══ API tiket (publik, JSON) — dipakai tools/capture_ticket.py ═══ */
+
+    /* Kursi secondary per registrasi → list label (A1, B3…), urut attendee */
+    private function _api_seats_by_reg($registrationid)
+    {
+        $labels = [];
+        if (!$this->db->table_exists('act_seating_seat')) {
+            return $labels;
+        }
+        $seat_rows = $this->db->query(
+            'SELECT attendeeid, seat_number, floor_id
+             FROM act_seating_seat
+             WHERE registrationid = ? AND attendeeid IS NOT NULL
+             ORDER BY attendeeid ASC, seat_number ASC',
+            [(int) $registrationid]
+        )->result();
+        if (!$seat_rows) {
+            return $labels;
+        }
+        $this->load->model('Registration_Model');
+        $maps = [];
+        foreach ($seat_rows as $sr) {
+            $fid = (int) $sr->floor_id;
+            if (!isset($maps[$fid])) {
+                $maps[$fid] = $this->Registration_Model->seat_sec_map($fid);
+            }
+            $sn = (int) $sr->seat_number;
+            $labels[] = $maps[$fid][$sn] ?? (string) $sn;
+        }
+        return $labels;
+    }
+
+    /* GET /api/tickets — semua registrasi aktif + kursi */
+    public function api_tickets()
+    {
+        if (!$this->db->table_exists('act_xmas_registration')) {
+            $this->respond(['success' => false, 'message' => 'Data tidak tersedia']);
+            return;
+        }
+        $regs = $this->db->query(
+            'SELECT registrationid, ref_code, floor
+             FROM act_xmas_registration
+             WHERE status <> 2 AND ref_code <> \'\'
+             ORDER BY registrationid ASC'
+        )->result();
+        $tickets = [];
+        foreach ($regs as $r) {
+            $tickets[] = [
+                'code' => (string) $r->ref_code,
+                'floor' => (int) $r->floor,
+                'seats' => $this->_api_seats_by_reg((int) $r->registrationid),
+            ];
+        }
+        $this->respond(['success' => true, 'tickets' => $tickets]);
+    }
+
+    /* GET /api/tickets/{CODE} — data 1 kode (untuk capture satuan) */
+    public function api_ticket($code = null)
+    {
+        $ref = strtoupper(trim((string) $code));
+        if ($ref === '' || !$this->db->table_exists('act_xmas_registration')) {
+            $this->respond(['success' => false, 'message' => 'Kode tidak valid']);
+            return;
+        }
+        $reg = $this->db->query(
+            'SELECT registrationid, ref_code, floor, status
+             FROM act_xmas_registration
+             WHERE ref_code = ?',
+            [$ref]
+        )->row();
+        if (!$reg || (int) $reg->status === 2) {
+            $this->respond(['success' => false, 'message' => 'Kode tidak ditemukan']);
+            return;
+        }
+        $names = $this->db->query(
+            'SELECT name FROM act_xmas_attendee
+             WHERE registrationid = ? AND status <> 2
+             ORDER BY is_primary DESC, attendeeid ASC',
+            [(int) $reg->registrationid]
+        )->result();
+        $this->respond([
+            'success' => true,
+            'ticket' => [
+                'code' => (string) $reg->ref_code,
+                'floor' => (int) $reg->floor,
+                'seats' => $this->_api_seats_by_reg((int) $reg->registrationid),
+                'names' => array_map(function ($n) {
+                    return (string) $n->name;
+                }, $names),
+            ],
         ]);
     }
 

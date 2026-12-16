@@ -50,7 +50,7 @@
             <div class="bg-white rounded-2xl border border-gold-200/70 ring-1 ring-gold-400/25 shadow-2xl shadow-black/40 p-6 sm:p-8 text-center space-y-5 reg-success-anim">
 
                 <div class="space-y-2">
-                    <h1 class="text-lg font-bold text-stone-800">Pendaftaran Berhasil!</h1>
+                    <h1 class="text-lg font-bold text-stone-800">Entry Confirmed</h1>
                     <p class="text-sm text-stone-500 leading-relaxed max-w-xs mx-auto">
                         Terima kasih telah mendaftar. Tunjukkan QR code atau kode registrasi ini saat check-in.
                     </p>
@@ -117,7 +117,7 @@
         document.title = 'Pendaftaran — <?php echo addslashes($reg->ref_code); ?>';
 
         (function () {
-            var url = <?php echo json_encode(site_url('p/' . $reg->ref_code)); ?>;
+            var url = <?php echo json_encode($qr_url); ?>;
             var box = document.getElementById('qr-box');
             var fallback = document.getElementById('qr-fallback');
 

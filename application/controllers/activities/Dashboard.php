@@ -206,6 +206,58 @@ class Dashboard extends CI_Controller
         force_download('seats_canva_glory26.csv', $out);
     }
 
+    /* Backup database → file .sql (schema + data) — bisa di-import ulang via phpMyAdmin */
+    public function data_export_sql()
+    {
+        if (!$this->guard_menu_access(108, 'export')) {
+            return;
+        }
+
+        $this->load->helper('download');
+
+        $tables = $this->db->list_tables();
+
+        $out = "-- Backup Natal GPdI Kopo Permai (Glory 26)\n"
+            . "-- Generated: " . date('Y-m-d H:i:s') . "\n"
+            . "SET NAMES utf8mb4;\n"
+            . "SET FOREIGN_KEY_CHECKS=0;\n\n";
+
+        foreach ($tables as $table) {
+            $row = $this->db->query("SHOW CREATE TABLE `$table`")->row_array();
+            if (!$row) {
+                continue;
+            }
+            $cols = array_values($row);
+            $ddl = isset($cols[1]) ? $cols[1] : end($cols);
+
+            $out .= "DROP TABLE IF EXISTS `{$table}`;\n{$ddl};\n\n";
+
+            $rows = $this->db->query("SELECT * FROM `{$table}`")->result_array();
+            if (!$rows) {
+                continue;
+            }
+
+            $col_names = '`' . implode('`,`', array_keys($rows[0])) . '`';
+            foreach (array_chunk($rows, 200) as $chunk) {
+                $tuples = [];
+                foreach ($chunk as $r) {
+                    $vals = [];
+                    foreach ($r as $v) {
+                        $vals[] = $this->db->escape($v);
+                    }
+                    $tuples[] = '(' . implode(',', $vals) . ')';
+                }
+                $out .= "INSERT INTO `{$table}` ({$col_names}) VALUES\n"
+                    . implode(",\n", $tuples) . ";\n";
+            }
+            $out .= "\n";
+        }
+
+        $out .= "SET FOREIGN_KEY_CHECKS=1;\n";
+
+        force_download('backup_glory26_' . date('Ymd_His') . '.sql', $out);
+    }
+
     /* "Nathanael Ferry Pratama Rudhi" → "GLORY26 - NATHANAEL FERRY P R"
        â‰¤2 kata: full uppercase; >2: 2 kata pertama + inisial sisanya. */
     private function _contact_name($name)

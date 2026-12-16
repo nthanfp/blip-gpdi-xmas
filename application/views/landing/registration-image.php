@@ -45,8 +45,8 @@
         <div class="bg-white rounded-2xl border border-gold-200/70 ring-1 ring-gold-400/25 shadow-2xl shadow-black/40 p-8 space-y-5">
 
             <div class="space-y-2 text-center">
-                <h1 class="text-2xl font-bold text-stone-800">Pendaftaran Berhasil!</h1>
-                <p class="text-base text-stone-500 leading-relaxed max-w-sm mx-auto">
+                <h1 class="text-3xl font-bold text-stone-800">Entry Confirmed</h1>
+                <p class="text-lg text-stone-500 leading-relaxed whitespace-nowrap">
                     Tunjukkan QR code atau kode registrasi ini saat check-in.
                 </p>
             </div>
@@ -70,7 +70,7 @@
             </div>
 
             <!-- Ringkasan -->
-            <div class="flex items-center justify-center gap-3 text-base text-stone-500 flex-wrap">
+            <div class="flex items-center justify-center gap-4 text-2xl font-semibold text-stone-600 flex-wrap">
                 <span class="inline-flex items-center gap-1">
                     <i class="fas fa-layer-group text-gold-500 mr-1.5"></i> Lantai <?php echo (int) $reg->floor; ?>
                 </span>
@@ -82,17 +82,17 @@
 
             <!-- Daftar peserta + kursi secondary (jika sudah assigned) -->
             <?php if ($attendees) : ?>
-            <div class="text-left bg-stone-50 rounded-xl px-4 py-3 space-y-1.5 border border-stone-100">
-                <p class="text-xs font-semibold tracking-[0.2em] uppercase text-stone-400 mb-2">Peserta &amp; Kursi</p>
+            <div class="text-left bg-stone-50 rounded-xl px-4 py-3 space-y-2 border border-stone-100">
+                <p class="text-base font-semibold tracking-[0.2em] uppercase text-stone-400 mb-2">Peserta &amp; Kursi</p>
                 <?php foreach ($attendees as $i => $a) :
                     $seat_label = $seats[(int) $a->attendeeid] ?? null; ?>
-                <p class="text-sm text-stone-600 flex items-center justify-between gap-2">
+                <p class="text-lg text-stone-600 flex items-center justify-between gap-2">
                     <span>
                         <span class="text-stone-400 mr-1"><?php echo $i + 1; ?>.</span><?php echo html_escape($a->name); ?>
                         <span class="text-stone-400 ml-1"><?php echo html_escape($a->age); ?> th</span>
                     </span>
                     <?php if ($seat_label !== null) : ?>
-                    <span class="font-bold text-stone-800 bg-gold-50 border border-gold-200 rounded px-2 py-0.5 tracking-wide text-sm"><?php echo html_escape($seat_label); ?></span>
+                    <span class="font-bold text-stone-800 bg-gold-50 border border-gold-200 rounded px-2 py-0.5 tracking-wide text-lg"><?php echo html_escape($seat_label); ?></span>
                     <?php else : ?>
                     <span class="text-stone-300">—</span>
                     <?php endif; ?>
@@ -101,7 +101,7 @@
             </div>
             <?php endif; ?>
 
-            <p class="text-sm text-stone-400 leading-relaxed text-center">
+            <p class="text-base text-stone-400 leading-relaxed text-center">
                 Simpan gambar ini sebagai tiket masuk.<br>Sampai jumpa — 20 Desember 2026, 17.00 WIB.
             </p>
         </div>

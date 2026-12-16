@@ -389,6 +389,14 @@
                                                 <a class="btn btn-xs btn-outline-primary" href="<?= site_url('activities/dashboard/data_export_seats') ?>" title="Download"><i class="fas fa-download"></i> Download</a>
                                             </td>
                                         </tr>
+                                        <tr>
+                                            <td class="text-center"><i class="fas fa-database text-danger"></i></td>
+                                            <td><b>Backup SQL</b> <small class="text-muted">(.sql)</small></td>
+                                            <td class="text-muted d-none d-md-table-cell">Full dump (schema + data) — import via phpMyAdmin</td>
+                                            <td class="text-right">
+                                                <a class="btn btn-xs btn-outline-danger" href="<?= site_url('activities/dashboard/data_export_sql') ?>" title="Download"><i class="fas fa-download"></i> Download</a>
+                                            </td>
+                                        </tr>
                                     </tbody>
                                 </table>
                             </div>
