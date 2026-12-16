@@ -154,6 +154,132 @@ class Wa_Model extends CI_Model
         return $tasks;
     }
 
+    /* Tasks versi "moved": pendaftar yang pernah dipindah lantai menurut log
+       act_log_admin 'Change floor of registration {REF} to Floor {N}'.
+       Ref muncul 1x (log terakhir per ref menentukan lantai tujuan akhir). */
+    public function moved_tasks($msgtypeid)
+    {
+        $msgtypeid = (int) $msgtypeid;
+        $logs = $this->db->query(
+            "SELECT act_log_adminid, description FROM act_log_admin
+             WHERE description LIKE 'Change floor of registration %'
+             ORDER BY act_log_adminid ASC"
+        )->result();
+
+        $moves = []; /* ref_code => floor tujuan (log terakhir menang) */
+        foreach ($logs as $lg) {
+            if (preg_match('/^Change floor of registration (\S+) to Floor ([12])$/', trim($lg->description), $m)) {
+                $moves[trim($m[1])] = (int) $m[2];
+            }
+        }
+        if (!$moves) {
+            return [];
+        }
+
+        $refs = array_keys($moves);
+        $placeholders = implode(',', array_fill(0, count($refs), '?'));
+        $bind = array_merge([$msgtypeid], $refs);
+        $rows = $this->db->query(
+            "SELECT r.registrationid, r.ref_code, r.phone, r.created_date,
+                    a.name AS primary_name,
+                    (SELECT COUNT(*) FROM act_wa_done d
+                      WHERE d.msgtypeid = ? AND d.ref_code = r.ref_code) AS is_done,
+                    (SELECT GROUP_CONCAT(ax.name ORDER BY ax.is_primary DESC, ax.attendeeid ASC SEPARATOR ', ')
+                       FROM act_xmas_attendee ax
+                      WHERE ax.registrationid = r.registrationid AND ax.status <> 2) AS names
+             FROM act_xmas_registration r
+             LEFT JOIN act_xmas_attendee a ON a.attendeeid = (
+                 SELECT a2.attendeeid FROM act_xmas_attendee a2
+                 WHERE a2.registrationid = r.registrationid AND a2.status <> 2
+                 ORDER BY a2.is_primary DESC, a2.attendeeid ASC LIMIT 1)
+             WHERE r.status <> 2 AND r.phone <> '' AND r.ref_code IN ($placeholders)
+             ORDER BY r.created_date ASC, r.registrationid ASC",
+            $bind
+        )->result();
+
+        $groups = [];
+        foreach ($rows as $row) {
+            $phone = $this->_normalize_phone($row->phone);
+            if ($phone === '') {
+                continue;
+            }
+            if (!isset($groups[$phone])) {
+                $groups[$phone] = [
+                    'phone' => $phone,
+                    'greet' => $row->primary_name ?: '',
+                    'created' => $row->created_date,
+                    'regs' => [],
+                ];
+            }
+            $ref = trim((string) $row->ref_code);
+            $groups[$phone]['regs'][] = [
+                'ref_code' => $ref,
+                'names' => trim((string) $row->names),
+                'floor' => $moves[$ref] ?? 0,
+                'is_done' => (int) $row->is_done === 1,
+            ];
+            if ($groups[$phone]['greet'] === '' && $row->primary_name) {
+                $groups[$phone]['greet'] = $row->primary_name;
+            }
+        }
+
+        $tasks = [];
+        foreach ($groups as $g) {
+            $pending = array_filter($g['regs'], function ($r) {
+                return !$r['is_done'];
+            });
+            $tasks[] = [
+                'phone' => $g['phone'],
+                'greet' => $g['greet'] !== '' ? $g['greet'] : 'Hadirin',
+                'created' => $g['created'],
+                'regs' => array_values($g['regs']),
+                'pending_count' => count($pending),
+                'is_done' => count($pending) === 0,
+            ];
+        }
+        usort($tasks, function ($a, $b) {
+            if ($a['is_done'] === $b['is_done']) {
+                return strcmp($a['created'], $b['created']);
+            }
+            return $a['is_done'] ? 1 : -1;
+        });
+        return $tasks;
+    }
+
+    /* Stats versi moved: total = ref pindah lantai (yg masih aktif & punya HP),
+       done = ref tsb sudah ada di act_wa_done utk msgtypeid ini */
+    public function moved_stats($msgtypeid)
+    {
+        $msgtypeid = (int) $msgtypeid;
+        $logs = $this->db->query(
+            "SELECT description FROM act_log_admin
+             WHERE description LIKE 'Change floor of registration %'"
+        )->result();
+        $refs = [];
+        foreach ($logs as $lg) {
+            if (preg_match('/^Change floor of registration (\S+) to Floor [12]$/', trim($lg->description), $m)) {
+                $refs[trim($m[1])] = true;
+            }
+        }
+        if (!$refs) {
+            return ['total' => 0, 'done' => 0, 'pending' => 0];
+        }
+        $refList = array_keys($refs);
+        $placeholders = implode(',', array_fill(0, count($refList), '?'));
+        $total = (int) $this->db->query(
+            "SELECT COUNT(*) AS c FROM act_xmas_registration
+             WHERE status <> 2 AND phone <> '' AND ref_code IN ($placeholders)",
+            $refList
+        )->row()->c;
+        $done = (int) $this->db->query(
+            "SELECT COUNT(*) AS c FROM act_wa_done
+             WHERE msgtypeid = ? AND ref_code IN ($placeholders)",
+            array_merge([$msgtypeid], $refList)
+        )->row()->c;
+        $done = min($done, $total);
+        return ['total' => $total, 'done' => $done, 'pending' => max(0, $total - $done)];
+    }
+
     /* Stats versi booking: total booking aktif dgn tag, done = ref_code 'BK{id}' di act_wa_done */
     public function booking_stats($msgtypeid, $tag)
     {

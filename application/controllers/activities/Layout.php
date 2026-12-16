@@ -545,7 +545,15 @@ class Layout extends CI_Controller
         };
 
         foreach ($pages as $p_idx => $page_rows) {
-            $cols = array_chunk($page_rows, 40);
+            /* Halaman <40 baris: split rata 2 kolom (ceil kiri) supaya imbang —
+               sisa 40 ke atas tetap 40 + sisanya */
+            $n = count($page_rows);
+            if ($n > 0 && $n < 40) {
+                $half = (int) ceil($n / 2);
+                $cols = [array_slice($page_rows, 0, $half), array_slice($page_rows, $half)];
+            } else {
+                $cols = array_chunk($page_rows, 40);
+            }
             $left_html = $render_column($cols[0] ?? []);
             $right_html = $render_column($cols[1] ?? []);
             $break_style = ($p_idx < $total_pages - 1) ? ' style="page-break-after: always;"' : '';

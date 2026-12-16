@@ -114,6 +114,54 @@ class Wa extends CI_Controller
             return;
         }
 
+        /* Scope moved: task = pendaftar yang pernah dipindah lantai (dari log) */
+        if ($scope === 'moved') {
+            $tasks = $this->Wa_Model->moved_tasks($typeid);
+            $stats = $this->Wa_Model->moved_stats($typeid);
+
+            foreach ($tasks as &$t) {
+                $blocks = [];
+                foreach ($t['regs'] as $r) {
+                    $code = $r['ref_code'] !== '' ? $r['ref_code'] : '-';
+                    $names = $r['names'] !== '' ? explode(', ', $r['names']) : ['-'];
+                    $floor = (int) ($r['floor'] ?? 0);
+                    $block = 'Berikut daftar pendaftaran Kode *' . $code . '* atas nama Bapak/Ibu:';
+                    $i = 1;
+                    foreach ($names as $nm) {
+                        $block .= '\n' . $i . '. ' . $nm;
+                        $i++;
+                    }
+                    if ($floor > 0) {
+                        $block .= '\nLantai tujuan: *Lantai ' . $floor . '*';
+                    }
+                    $blocks[] = $block;
+                }
+                $list = count($t['regs']) === 1
+                    ? $blocks[0]
+                    : ('Berikut daftar pendaftaran atas nama Bapak/Ibu:\n'
+                        . implode('\n', array_map(function ($r, $idx) {
+                            $names = $r['names'] !== '' ? $r['names'] : '-';
+                            $code = $r['ref_code'] !== '' ? $r['ref_code'] : '-';
+                            $floor = (int) ($r['floor'] ?? 0);
+                            return ($idx + 1) . '. ' . $names . ' (' . $code . ')'
+                                . ($floor > 0 ? ' — Lantai ' . $floor : '');
+                        }, $t['regs'], array_keys($t['regs']))));
+
+                $msg = str_replace('\n', "\n", str_replace('{LIST}', $list, $template));
+                $t['message'] = $msg;
+                $t['wa_url'] = 'https://wa.me/' . $t['phone'] . '?text=' . rawurlencode($msg);
+            }
+            unset($t);
+
+            $this->respond([
+                'success' => true,
+                'type' => $type,
+                'tasks' => array_values($tasks),
+                'stats' => $stats,
+            ]);
+            return;
+        }
+
         $tasks = $this->Wa_Model->pending_tasks($typeid);
         $stats = $this->Wa_Model->stats($typeid);
 

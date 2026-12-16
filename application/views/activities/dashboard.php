@@ -366,6 +366,14 @@
                                             </td>
                                         </tr>
                                         <tr>
+                                            <td class="text-center"><i class="fas fa-chair text-success"></i></td>
+                                            <td><b>WA Seat</b> <small class="text-muted">(.csv)</small></td>
+                                            <td class="text-muted d-none d-md-table-cell">name, phone, message, image — nomor kursi + link gambar tiket (attach manual)</td>
+                                            <td class="text-right">
+                                                <a class="btn btn-xs btn-outline-success" href="<?= site_url('activities/dashboard/data_export_contacts?format=seats') ?>" title="Download"><i class="fas fa-download"></i> Download</a>
+                                            </td>
+                                        </tr>
+                                        <tr>
                                             <td class="text-center"><i class="fas fa-file-alt text-secondary"></i></td>
                                             <td><b>CSV Template</b> <small class="text-muted">(.csv)</small></td>
                                             <td class="text-muted d-none d-md-table-cell">Format contoh untuk tool WA</td>

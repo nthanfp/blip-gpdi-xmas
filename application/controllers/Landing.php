@@ -448,6 +448,73 @@ class Landing extends CI_Controller
         ]);
     }
 
+    /* Halaman image (/p/{code}/image): card fixed-width utk di-capture jadi PNG
+       oleh tools/capture_ticket.py (Selenium). Tanpa animasi/tombol. */
+    public function registration_image($code = null)
+    {
+        if ($this->_is_maintenance()) {
+            $this->load->view('landing/maintenance');
+            return;
+        }
+
+        $ref = strtoupper(trim((string) $code));
+        if ($ref === '' || !$this->db->table_exists('act_xmas_registration')) {
+            show_404();
+            return;
+        }
+
+        $reg = $this->db->query(
+            'SELECT r.*, f.name AS floor_name
+             FROM act_xmas_registration r
+             LEFT JOIN set_xmas_floor f ON f.floor = r.floor
+             WHERE r.ref_code = ?',
+            [$ref]
+        )->row();
+
+        if (!$reg) {
+            show_404();
+            return;
+        }
+
+        $attendees = $this->db->query(
+            'SELECT attendeeid, name, age, status
+             FROM act_xmas_attendee
+             WHERE registrationid = ?
+             ORDER BY is_primary DESC, attendeeid ASC',
+            [(int) $reg->registrationid]
+        )->result();
+
+        /* Kursi secondary per attendee (A1, B3…) — jika sudah di-assign */
+        $seats = [];
+        if ($this->db->table_exists('act_seating_seat')) {
+            $seat_rows = $this->db->query(
+                'SELECT attendeeid, seat_number, floor_id
+                 FROM act_seating_seat
+                 WHERE registrationid = ? AND attendeeid IS NOT NULL',
+                [(int) $reg->registrationid]
+            )->result();
+            if ($seat_rows) {
+                $this->load->model('Registration_Model');
+                $maps = [];
+                foreach ($seat_rows as $sr) {
+                    $fid = (int) $sr->floor_id;
+                    if (!isset($maps[$fid])) {
+                        $maps[$fid] = $this->Registration_Model->seat_sec_map($fid);
+                    }
+                    $sn = (int) $sr->seat_number;
+                    $seats[(int) $sr->attendeeid] = $maps[$fid][$sn] ?? (string) $sn;
+                }
+            }
+        }
+
+        $this->load->view('landing/registration-image', [
+            'reg' => $reg,
+            'attendees' => $attendees,
+            'seats' => $seats,
+            'qr_url' => site_url('p/' . $reg->ref_code),
+        ]);
+    }
+
     /* ═══ Invitation landing (public): /invitation/{bookingid} ═══ */
 
     private function _get_invitation($bookingid)

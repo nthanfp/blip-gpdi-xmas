@@ -86,7 +86,7 @@ class Dashboard extends CI_Controller
         $this->load->helper('download');
 
         $format = strtolower((string) ($this->input->get('format', true) ?: 'vcf'));
-        if (!in_array($format, ['vcf', 'csv', 'wa', 'template'], true)) {
+        if (!in_array($format, ['vcf', 'csv', 'wa', 'seats', 'template'], true)) {
             $format = 'vcf';
         }
 
@@ -102,6 +102,13 @@ class Dashboard extends CI_Controller
         if ($format === 'wa') {
             $out = $this->_export_wa_csv();
             force_download('wa_confirm_glory26.csv', $out);
+            return;
+        }
+
+        /* WA seat: per no HP pesan nomor kursi + kolom image link (di-attach manual ke WA) */
+        if ($format === 'seats') {
+            $out = $this->_export_wa_seats_csv();
+            force_download('wa_seat_glory26.csv', $out);
             return;
         }
 
@@ -337,6 +344,137 @@ class Dashboard extends CI_Controller
                 . str_replace('"', '""', $nameCol) . '","'
                 . $phone . '","'
                 . str_replace('"', '""', $message)
+                . "\"\n";
+        }
+
+        return $out;
+    }
+
+    /* CSV name,phone,message,image — bagikan nomor kursi pendaftar.
+       Pesan memuat kode pendaftaran + nomor kursi (kode sekunder A1..,G1..) per orang.
+       Kolom image = link halaman gambar tiket /p/CODE/image (di-attach manual ke chat WA).
+       1 no HP dengan >1 kode registrasi disatukan dalam 1 pesan. */
+    private function _export_wa_seats_csv()
+    {
+        $this->load->model('Registration_Model');
+
+        $rows = $this->db->query(
+            "SELECT r.registrationid, r.phone, r.ref_code, r.floor, a.name, a.is_primary
+             FROM act_xmas_registration r
+             JOIN act_xmas_attendee a ON a.registrationid = r.registrationid AND a.status <> 2
+             WHERE r.status <> 2 AND r.phone <> ''
+             ORDER BY r.created_date ASC, r.registrationid ASC, a.is_primary DESC, a.attendeeid ASC"
+        )->result();
+
+        /* Nomor kursi per registrasi: kode sekunder per lantai, fallback nomor utama */
+        $seat_rows = $this->db->query(
+            "SELECT s.registrationid, s.floor_id, s.seat_number
+             FROM act_seating_seat s
+             JOIN act_xmas_registration r ON r.registrationid = s.registrationid AND r.status <> 2
+             WHERE s.registrationid > 0 AND s.attendeeid IS NOT NULL
+             ORDER BY s.registrationid ASC, s.floor_id ASC, s.seat_number ASC"
+        )->result();
+
+        $sec_maps = [];
+        $seats_by_reg = [];
+        foreach ($seat_rows as $sr) {
+            $fid = (int) $sr->floor_id;
+            if (!isset($sec_maps[$fid])) {
+                $sec_maps[$fid] = $this->Registration_Model->seat_sec_map($fid);
+            }
+            $no = (int) $sr->seat_number;
+            $label = $sec_maps[$fid][$no] ?? (string) $no;
+            $seats_by_reg[(int) $sr->registrationid][] = $label;
+        }
+
+        $byPhone = [];
+        foreach ($rows as $row) {
+            $phone = $this->_normalize_phone($row->phone);
+            if ($phone === '') {
+                continue;
+            }
+            if (!isset($byPhone[$phone])) {
+                $byPhone[$phone] = ['greet' => '', 'regs' => []];
+            }
+            $rid = (int) $row->registrationid;
+            if (!isset($byPhone[$phone]['regs'][$rid])) {
+                $byPhone[$phone]['regs'][$rid] = [
+                    'code' => trim((string) $row->ref_code),
+                    'names' => [],
+                    'seats' => $seats_by_reg[$rid] ?? [],
+                ];
+            }
+            $nm = trim((string) $row->name);
+            if ($nm !== '') {
+                $byPhone[$phone]['regs'][$rid]['names'][] = $nm;
+            }
+            if ($byPhone[$phone]['greet'] === '' && (int) $row->is_primary === 1 && $nm !== '') {
+                $byPhone[$phone]['greet'] = $nm;
+            }
+        }
+
+        $out = "name,phone,message,image\n";
+        foreach ($byPhone as $phone => $g) {
+            $regs = $g['regs'];
+            if (!$regs) {
+                continue;
+            }
+            $greet = $g['greet'];
+            if ($greet === '') {
+                foreach ($regs as $r) {
+                    if (!empty($r['names'][0])) {
+                        $greet = $r['names'][0];
+                        break;
+                    }
+                }
+            }
+            if ($greet === '') {
+                $greet = 'Hadirin';
+            }
+
+            /* 1 kode  → "Kode XXXX:" + nama (kursi)
+               >1 kode → "1. Nama1, Nama2 (KODE) — kursi A1, A2" per kode */
+            $seat_lines = [];
+            if (count($regs) === 1) {
+                $r = reset($regs);
+                $code = $r['code'] !== '' ? $r['code'] : '-';
+                $names = $r['names'] ? implode(', ', $r['names']) : '-';
+                $seats = $r['seats'] ? implode(', ', $r['seats']) : 'belum ditentukan';
+                $list = 'Kode *' . $code . '* — ' . $names . '\n'
+                    . 'Nomor kursi: *' . $seats . '*';
+                $seat_lines[] = $code;
+            } else {
+                $lines = [];
+                $i = 1;
+                foreach ($regs as $r) {
+                    $names = $r['names'] ? implode(', ', $r['names']) : '-';
+                    $code = $r['code'] !== '' ? $r['code'] : '-';
+                    $seats = $r['seats'] ? implode(', ', $r['seats']) : 'belum ditentukan';
+                    $lines[] = $i . '. ' . $names . ' (' . $code . ') — kursi *' . $seats . '*';
+                    if ($code !== '-') {
+                        $seat_lines[] = $code;
+                    }
+                    $i++;
+                }
+                $list = 'Berikut nomor kursi Bapak/Ibu:\n' . implode('\n', $lines);
+            }
+
+            $message = 'Halo Bpk/Ibu ' . $greet . ',\n\n'
+                . 'Kami dari Panitia Natal GPdI Kopo Permai menginformasikan nomor kursi Bapak/Ibu untuk Perayaan Natal pada Minggu, 20 Desember 2026 pukul 17.00 WIB.\n\n'
+                . $list . '\n\n'
+                . 'Mohon hadir tepat waktu sesuai nomor kursi yang tertera.\n\n'
+                . 'Tuhan Yesus Memberkati';
+
+            /* image = link halaman gambar tiket per kode (dipisah spasi) */
+            $imageCol = implode(' ', array_map(function ($code) {
+                return site_url('p/' . rawurlencode($code) . '/image');
+            }, $seat_lines));
+
+            $out .= '"'
+                . str_replace('"', '""', $greet) . '","'
+                . $phone . '","'
+                . str_replace('"', '""', $message) . '","'
+                . $imageCol
                 . "\"\n";
         }
 

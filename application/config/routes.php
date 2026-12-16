@@ -62,6 +62,7 @@ $route['cari'] = 'landing/find';
 $route['find_ajax'] = 'landing/find_ajax';
 $route['invitation/([0-9]+)/([^/]+)'] = 'landing/invitation/$1/$2';
 $route['invitation/([0-9]+)'] = 'landing/invitation/$1';
+$route['p/([A-Za-z0-9]{4,12})/image'] = 'landing/registration_image/$1';
 $route['p/([A-Za-z0-9]{4,12})'] = 'landing/registration_success/$1';
 $route['landing/(:any)'] = 'landing/index/$1';
 $route['activities/userguide'] = 'activities/userguide/index';

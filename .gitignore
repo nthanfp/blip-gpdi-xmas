@@ -70,3 +70,6 @@ application/third_party/phpqrcode/cache
 # Kredensial & state deploy FTP
 /.deploy.json
 /.deploy.manifest.json
+
+# Dev
+/tickets
