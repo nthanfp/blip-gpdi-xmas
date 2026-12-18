@@ -93,6 +93,40 @@ class Scan extends CI_Controller
         ]);
     }
 
+    /* Search by name / phone / code → suggest teratas (3) */
+    public function data_search()
+    {
+        if (!$this->guard_menu_access('view')) {
+            return;
+        }
+
+        $q = (string) $this->input->post('q', true);
+        $result = $this->Seating_Model->search_registrations($q);
+        if (!empty($result['success'])) {
+            $result['data'] = array_slice((array) $result['data'], 0, 3);
+        }
+        $this->respond([
+            'success' => $result['success'],
+            'message' => $result['message'],
+            'data' => isset($result['data']) ? $result['data'] : [],
+        ]);
+    }
+
+    /* Seed semua registration utk cache localStorage browser (cari/scan offline dulu) */
+    public function data_seed()
+    {
+        if (!$this->guard_menu_access('view')) {
+            return;
+        }
+
+        $result = $this->Seating_Model->scan_seed();
+        $this->respond([
+            'success' => $result['success'],
+            'message' => $result['message'],
+            'data' => isset($result['data']) ? $result['data'] : [],
+        ]);
+    }
+
     /* Aksi per attendee: confirm (Pending→Confirmed) / checkin (Confirmed→Checked-in) */
     public function data_set_status()
     {

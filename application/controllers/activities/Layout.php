@@ -115,6 +115,45 @@ class Layout extends CI_Controller
         $this->load->view('activities/layout');
     }
 
+    /* Monitor check-in read-only: denah sama dgn layout, warna = status check-in,
+       auto-polling tiap 5 detik (tanpa refresh manual). */
+    public function monitor()
+    {
+        if (!$this->Auth_Model->current_user()) {
+            redirect(site_url('activities/authentication/login'));
+            exit;
+        }
+
+        if (!$this->guard_menu_access(133, 'view')) {
+            return;
+        }
+
+        $this->load->view('activities/layout', ['monitor' => true]);
+    }
+
+    /* Peta seat yang sudah check-in (status=3) — utk polling monitor */
+    public function data_checkin_map()
+    {
+        if (!$this->guard_menu_access(133, 'view')) {
+            return;
+        }
+
+        $rows = $this->db->query(
+            'SELECT s.floor_id, s.seat_number
+             FROM act_seating_seat s
+             JOIN act_xmas_attendee a ON a.attendeeid = s.attendeeid
+             WHERE a.status = 3
+             ORDER BY s.floor_id, s.seat_number'
+        )->result_array();
+
+        $data = [];
+        foreach ($rows as $r) {
+            $data[] = [(int) $r['floor_id'], (int) $r['seat_number']];
+        }
+
+        $this->json_response(true, 'OK', $data);
+    }
+
     public function seat_search()
     {
         if (!$this->Auth_Model->current_user()) {

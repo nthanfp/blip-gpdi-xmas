@@ -329,6 +329,42 @@
             color: #fff;
         }
 
+        /* Monitor: sudah check-in */
+        .seating-map .seat.seat-checkedin {
+            background: #198754;
+            border-color: #146c43;
+            color: #fff;
+        }
+
+        .seating-map .seat.seat-checkedin .seat-sec {
+            color: rgba(255, 255, 255, .85);
+        }
+
+        .seating-map .seat.seat-checkedin:hover {
+            background: #157347;
+            border-color: #0f5132;
+        }
+
+        /* Monitor fullscreen: padding longgar + tombol fullscreen */
+        body.monitor-mode .content-wrapper {
+            padding-top: 10px;
+        }
+
+        /* Tanpa sidebar — hilangkan margin-left 250px bawaan AdminLTE (min-width 768px) */
+        body.monitor-mode .content-wrapper,
+        body.monitor-mode .main-footer,
+        body.monitor-mode .main-header {
+            margin-left: 0 !important;
+        }
+
+        #btnMonitorFs {
+            position: fixed;
+            top: 8px;
+            right: 8px;
+            z-index: 1600;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, .2);
+        }
+
         .seating-map .seat.seat-reserved:hover {
             background: #0a58ca;
             border-color: #084298;
@@ -488,8 +524,11 @@
 </head>
 
 <body class="<?php $this->load->view('partial/activities/body-class'); ?>">
+    <?php $monitor = !empty($monitor); /* mode monitor check-in: read-only, auto-poll — init di sini (sebelum dipakai) */ ?>
     <div class="wrapper">
+        <?php if (!$monitor) : ?>
         <?php $this->load->view('partial/activities/sidebar.php') ?>
+        <?php endif; ?>
 
         <div class="content-wrapper py-4 px-4 text-sm">
 
@@ -545,7 +584,7 @@
                 ];
             }
 
-            function seating_render_rows($rows, $start_number, $norm_units, $norm_aisles, $seat_state = [], $letter_offset = 0, $display_moves = [])
+            function seating_render_rows($rows, $start_number, $norm_units, $norm_aisles, $seat_state = [], $letter_offset = 0, $display_moves = [], $monitor = false)
             {
                 $n = (int) $start_number;
                 $html = '';
@@ -704,6 +743,11 @@
                                     $st_status = 'reserved';
                                     $st_bname = (string) ($st['booking_name'] ?? '');
                                 }
+                                if ($monitor) {
+                                    /* Monitor: hijau = sudah check-in (status 3), selain itu putih */
+                                    $chk = isset($st['attendee_status']) && (int) $st['attendee_status'] === 3;
+                                    $cls = 'seat' . ($chk ? ' seat-checkedin' : '');
+                                }
                                 $seat_html = '<div class="' . $cls . '" data-seat="' . $no . '" data-sec="' . $sec_no . '" data-reg="' . $regid . '" data-booking="' . $bid . '"'
                                     . ' data-status="' . $st_status . '"'
                                     . ' data-name="' . htmlspecialchars($st_name, ENT_QUOTES) . '"'
@@ -767,7 +811,7 @@
                    seat_sec_map utk print/list/export, jadi secondary selalu konsisten) */
                 $this->load->model('Registration_Model');
                 $display_moves = \Registration_Model::display_moves((int) $f['id']);
-                $res = seating_render_rows($rows, (int) $f['start_number'], (int) $f['norm_units'], (int) $f['norm_aisles'], $seat_state[(int) $f['id']] ?? [], ((int) $f['id'] === 2) ? 6 : 0, $display_moves);
+                $res = seating_render_rows($rows, (int) $f['start_number'], (int) $f['norm_units'], (int) $f['norm_aisles'], $seat_state[(int) $f['id']] ?? [], ((int) $f['id'] === 2) ? 6 : 0, $display_moves, $monitor);
                 $count = $res['next'] - (int) $f['start_number'];
                 $filled = 0;
                 foreach (($seat_state[(int) $f['id']] ?? []) as $st) {
@@ -790,6 +834,7 @@
 
             <!-- Print daftar kursi terisi (2 dropdown: by Name A-Z / by Seat) + Nomor display toggle -->
             <div class="d-flex align-items-center mb-2 flex-wrap">
+                <?php if (!$monitor) : ?>
                 <div class="dropdown mr-3" id="printSeatsDrop">
                     <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
                         <i class="fas fa-print"></i> Print Seats (A-Z Name)
@@ -822,6 +867,10 @@
                         <?php endif; ?>
                     </div>
                 </div>
+                <?php endif; ?>
+                <a class="btn btn-sm btn-outline-info mr-3 mb-1" href="<?= site_url('activities/layout/monitor') ?>" target="_blank" rel="noopener noreferrer">
+                    <i class="fas fa-tv mr-1"></i> Check-in Monitor
+                </a>
                 <small class="text-muted mr-2"><i class="fas fa-tag mr-1"></i> Seat number:</small>
                 <div class="view-toggle" role="group" aria-label="Seat number mode">
                     <button type="button" class="view-btn active" id="btnNumPrimary"><i class="fas fa-hashtag"></i> Primary</button>
@@ -853,7 +902,8 @@
                 </div>
             </div>
 
-            <!-- Assign Seats Toolbar (admin) -->
+            <!-- Assign Seats Toolbar (admin) — tidak tampil di monitor -->
+            <?php if (!$monitor) : ?>
             <div class="card card-outline card-secondary mb-3" id="seatToolbar">
                 <div class="card-header py-1 px-2 d-flex align-items-center">
                     <h3 class="card-title text-sm py-1 mb-0"><i class="fas fa-user-check mr-1"></i> Assign Seats</h3>
@@ -927,6 +977,7 @@
 
                 </div>
             </div>
+            <?php endif; ?>
 
             <!-- Floors -->
             <div class="row align-items-start">
@@ -977,7 +1028,8 @@
             <!-- Custom seat tooltip -->
             <div id="seatTooltip" role="tooltip" aria-hidden="true"></div>
 
-            <!-- Sticky action bar (muncul saat selection aktif) -->
+            <!-- Sticky action bar (muncul saat selection aktif) — tidak tampil di monitor -->
+            <?php if (!$monitor) : ?>
             <div id="seatActionBar" class="seat-action-bar" style="display:none">
                 <div class="d-flex align-items-center flex-wrap">
                     <strong class="text-sm mr-3 d-none" id="barTarget"></strong>
@@ -992,16 +1044,21 @@
                 </div>
                 <small class="text-muted d-block mt-1" id="barHint"></small>
             </div>
+            <?php endif; ?>
 
         </div>
 
+        <?php if (!$monitor) : ?>
         <?php $this->load->view('partial/activities/footer.php') ?>
+        <?php endif; ?>
     </div>
 
     <?php $this->load->view('partial/activities/foot.php') ?>
 
     <script>
         (function () {
+            var monitor = <?= $monitor ? 'true' : 'false' ?>;
+            var checkinMapUrl = '<?php echo site_url("activities/layout/data_checkin_map") ?>';
             var seatSearchEndpoint = '<?php echo site_url("activities/layout/seat_search") ?>';
             var seatAttendeesEndpoint = '<?php echo site_url("activities/layout/seat_attendees") ?>';
             var seatAssignEndpoint = '<?php echo site_url("activities/layout/seat_assign") ?>';
@@ -1009,6 +1066,49 @@
             var seatBookSearchEndpoint = '<?php echo site_url("activities/layout/seat_booking_search") ?>';
             var seatBookAssignEndpoint = '<?php echo site_url("activities/layout/seat_booking_assign") ?>';
             var seatBookReleaseEndpoint = '<?php echo site_url("activities/layout/seat_booking_release") ?>';
+
+            /* Monitor check-in: polling auto tiap 5 detik — hijau = status 3, putih = belum */
+            if (monitor) {
+                document.body.classList.add('monitor-mode');
+
+                /* Tombol Fullscreen browser (klik lagi utk keluar / Esc) */
+                var fsBtn = document.createElement('button');
+                fsBtn.type = 'button';
+                fsBtn.id = 'btnMonitorFs';
+                fsBtn.className = 'btn btn-sm btn-outline-secondary';
+                fsBtn.innerHTML = '<i class="fas fa-expand"></i> Fullscreen';
+                fsBtn.addEventListener('click', function () {
+                    if (document.fullscreenElement) {
+                        document.exitFullscreen();
+                    } else if (document.documentElement.requestFullscreen) {
+                        document.documentElement.requestFullscreen();
+                    }
+                });
+                document.addEventListener('fullscreenchange', function () {
+                    var on = !!document.fullscreenElement;
+                    fsBtn.innerHTML = on
+                        ? '<i class="fas fa-compress"></i> Exit'
+                        : '<i class="fas fa-expand"></i> Fullscreen';
+                });
+                document.body.appendChild(fsBtn);
+
+                setInterval(function () {
+                    fetch(checkinMapUrl, { credentials: 'same-origin' })
+                        .then(function (r) { return r.json(); })
+                        .then(function (j) {
+                            if (!j || !j.success) return;
+                            var set = {};
+                            (j.data || []).forEach(function (p) { set[p[0] + ':' + p[1]] = 1; });
+                            document.querySelectorAll('.seating-map .seat[data-seat]').forEach(function (el) {
+                                var map = el.closest('.seating-map');
+                                if (!map) return;
+                                var key = map.getAttribute('data-floor') + ':' + el.getAttribute('data-seat');
+                                el.classList.toggle('seat-checkedin', !!set[key]);
+                            });
+                        })
+                        .catch(function () { /* offline — biarkan state terakhir */ });
+                }, 5000);
+            }
 
             /* Active registration state + multi-select seats (client-side).
                Available = green ready to assign; confirmed reg active (red outline) = ready to release.
@@ -1610,8 +1710,9 @@
 
             $('#seatRegAttendees').on('change', 'input[type="checkbox"]', updateButtons);
 
-            /* Seat click */
-            $(document).on('click', '.seating-map .seat[data-seat]', function () {
+        /* Seat click */
+        $(document).on('click', '.seating-map .seat[data-seat]', function () {
+            if (monitor) return; /* read-only */
                 var $s = $(this);
 
                 if (mode === 'booking') {

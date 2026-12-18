@@ -352,7 +352,58 @@ class Seating_Model extends CI_Model
         return ['success' => true, 'message' => 'OK', 'data' => $reg];
     }
 
-    /* Lookup untuk scan check-in hari-H: terima ref_code mentah / URL /p/{code} */
+    /* Seed utk cache offline browser (localStorage) — semua registration + attendee + seat_sec.
+       Bentuk data per reg sama dgn lookup_scan supaya showResult() bisa langsung dipakai. */
+    public function scan_seed()
+    {
+        $regs = $this->db->query(
+            "SELECT r.registrationid, r.ref_code, r.phone, r.floor, r.status, r.created_date,
+                    f.name AS floor_name
+             FROM {$this->_registration} r
+             LEFT JOIN set_xmas_floor f ON f.floor = r.floor
+             ORDER BY r.registrationid ASC"
+        )->result_array();
+
+        if (!$regs) {
+            return ['success' => true, 'message' => 'OK', 'data' => []];
+        }
+
+        $attendees = $this->db->query(
+            "SELECT a.attendeeid, a.registrationid, a.name, a.age, a.status, a.is_primary,
+                    s.seat_number, s.floor_id AS seat_floor_id, sr.label AS row_label, sf.name AS seat_floor_name
+             FROM {$this->_attendee} a
+             LEFT JOIN {$this->_seat} s ON s.attendeeid = a.attendeeid
+             LEFT JOIN act_seating_row sr ON sr.id = s.row_id
+             LEFT JOIN act_seating_floor sf ON sf.id = s.floor_id
+             ORDER BY a.registrationid ASC, a.is_primary DESC, a.attendeeid ASC"
+        )->result_array();
+
+        $this->load->model('Registration_Model');
+        $sec_maps = [];
+        foreach ($attendees as &$att) {
+            $att['seat_sec'] = null;
+            if ($att['seat_number'] !== null && $att['seat_number'] !== '') {
+                $fid = (int) $att['seat_floor_id'];
+                if (!isset($sec_maps[$fid])) {
+                    $sec_maps[$fid] = $this->Registration_Model->seat_sec_map($fid);
+                }
+                $att['seat_sec'] = $sec_maps[$fid][(int) $att['seat_number']] ?? null;
+            }
+            unset($att['seat_floor_id']);
+        }
+        unset($att);
+
+        $by = [];
+        foreach ($attendees as $att) {
+            $by[(int) $att['registrationid']][] = $att;
+        }
+        foreach ($regs as &$r) {
+            $r['attendees'] = $by[(int) $r['registrationid']] ?? [];
+        }
+        unset($r);
+
+        return ['success' => true, 'message' => 'OK', 'data' => $regs];
+    }
     public function lookup_scan($raw)
     {
         $raw = trim((string) $raw);
@@ -381,7 +432,7 @@ class Seating_Model extends CI_Model
 
         $attendees = $this->db->query(
             "SELECT a.attendeeid, a.name, a.age, a.status, a.is_primary,
-                    s.seat_number, sr.label AS row_label, sf.name AS seat_floor_name
+                    s.seat_number, s.floor_id AS seat_floor_id, sr.label AS row_label, sf.name AS seat_floor_name
              FROM {$this->_attendee} a
              LEFT JOIN {$this->_seat} s ON s.attendeeid = a.attendeeid
              LEFT JOIN act_seating_row sr ON sr.id = s.row_id
@@ -390,6 +441,21 @@ class Seating_Model extends CI_Model
              ORDER BY a.is_primary DESC, a.attendeeid ASC",
             [(int) $reg['registrationid']]
         )->result_array();
+
+        /* Secondary code (A1, C66, …) — 1 sumber: Registration_Model::seat_sec_map */
+        $this->load->model('Registration_Model');
+        $sec_maps = [];
+        foreach ($attendees as &$att) {
+            $att['seat_sec'] = null;
+            if ($att['seat_number'] !== null && $att['seat_number'] !== '') {
+                $fid = (int) $att['seat_floor_id'];
+                if (!isset($sec_maps[$fid])) {
+                    $sec_maps[$fid] = $this->Registration_Model->seat_sec_map($fid);
+                }
+                $att['seat_sec'] = $sec_maps[$fid][(int) $att['seat_number']] ?? null;
+            }
+        }
+        unset($att);
 
         $reg['attendees'] = $attendees;
         return ['success' => true, 'message' => 'OK', 'data' => $reg];
@@ -432,9 +498,13 @@ class Seating_Model extends CI_Model
             return ['success' => false, 'message' => 'Status transition not allowed from ' . $current . ' via ' . $action];
         }
 
+        $update = ['status' => $to];
+        if ($action === 'checkin') {
+            $update['checkin_date'] = date('Y-m-d H:i:s'); /* timestamp check-in (data saja) */
+        }
         $this->db->where('attendeeid', $attendeeid)
             ->where('status', $from)
-            ->update($this->_attendee, ['status' => $to]);
+            ->update($this->_attendee, $update);
 
         if ($this->db->affected_rows() < 1 && $this->db->error()['code'] !== 0) {
             return ['success' => false, 'message' => 'Failed to update status'];
